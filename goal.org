@@ -1,0 +1,108 @@
+#+TITLE: avo — Project Goals & Milestones
+#+SUBTITLE: Inline Interactive Parameterized Command Runner in Go (Charm / Bubble Tea)
+#+DATE: 2026-12-15
+#+STARTUP: overview
+
+* Vision & Problem Statement
+Shell fuzzy history search (like Fish's =Ctrl+R=) has great UX—one trigger, fuzzy search, press Enter to run.
+However, shell history only stores *literal, static* commands:
+
+#+begin_src sh
+docker run --name mysql -e MYSQL_ROOT_PASSWORD=strong-secret-pw -d -p 3306:3306 -v mysql-vol:/var/lib/mysql mysql:latest
+#+end_src
+
+Re-running a complex command with a different password, port, volume path, or input file forces tedious manual cursor editing.
+
+*avo* solves this by letting developers save *parameterized command templates* with typed placeholders and toggleable flags:
+
+#+begin_src sh
+docker run --name {name} -e MYSQL_ROOT_PASSWORD={password} -d -p {dest_port}:{source_port} -v mysql-vol:{vol_path} mysql:latest
+#+end_src
+
+Running =avo= opens a sleek, lightweight *inline Bubble Tea TUI* to fuzzy-search a command, fill in typed fields (=text=, =select=, =combobox=, =boolean=, =file= fuzzy picker), toggle flags on/off while watching the final command build in real time, confirm (or optionally pipe/append), and execute seamlessly.
+
+** Core Differentiators (vs. =pet=, =navi=, =Ctrl+R=)
+- *Inline modern TUI*: Built with Go + Charm (=bubbletea=, =lipgloss=, =bubbles=), rendering inline without hijacking the full terminal screen.
+- *Typed inputs & live preview*: Pick files with fuzzy search, choose from dropdowns/comboboxes, toggle flags, and see the rendered command update in real time.
+- *Low-friction capture*: Beat the "Curation Tax" by grabbing commands straight from shell history (=avo save=), with lazy parameterization later.
+- *Clean, AI-agent-friendly JSON storage*: Human-readable, strict JSON schema so both developers and coding agents can easily inspect, edit, or generate command libraries.
+
+** Explicit Scope Boundary
+- =avo= targets *complex, multi-parameter commands* (=docker=, =ssh=, =ffmpeg=, =kubectl=, =curl=, =pg_dump=, etc.).
+- It intentionally does *not* try to replace simple shell builtins/workflows like =cd=, =export=, or =git status=.
+
+* Key Design Decisions & Technical Guardrails
+- *JSON Storage*: Store commands in local JSON (e.g. =~/.config/avo/commands.json=), structured cleanly so users and AI agents can read/write it without a bespoke DSL.
+- *Default Capture from Shell History*: Make =avo save= (no args, or explicit =--last=) read the last command from Fish/Zsh/Bash history to avoid quote-escaping pain and premature =$ENV_VAR= expansion by the shell. Also support =avo save "<raw command>"=.
+- *Paired Flag + Value Toggling*: Represent optional flags (e.g., standalone =-d= or paired =-v {vol}=) cleanly in JSON (e.g., via an optional =flag= / =format= property) so toggling a flag OFF removes both the flag and its value cleanly.
+- *Safe TTY Handoff & Shell Execution*:
+  - Fully exit/teardown Bubble Tea (restoring cooked terminal mode) *before* executing the final command with =Stdin=/=Stdout=/=Stderr= attached, ensuring interactive commands (=ssh=, =docker exec -it=, =psql=) work properly.
+  - Support executing through the user's shell (so aliases/functions like =gco= and shell env work), while keeping interactive mode (=-i=) configurable to avoid slow shell-startup latency (e.g., heavy =.zshrc= configs).
+- *Confirmation & One-Off Pipe/Append*: Support per-command confirmation with full rendered preview, plus a quick escape hatch to append extra shell fragments (e.g. =| jq .= or =--dry-run=) before running.
+
+* Milestones
+
+** Milestone 1: Core Data Model, Storage & Command Rendering Engine
+Establish the foundation, strict JSON schema, config storage, and deterministic template rendering.
+
+- [X] Initialize Go project structure (=cmd/=, =internal/config=, =internal/store=, =internal/template=, =internal/runner=).
+- [X] Design clean, strict JSON schema for saved commands:
+  - Command metadata: =id=, =name=, =description=, =tags=, =template=, =confirm= (bool).
+  - Parameter definitions: =key=, =label=, =type= (=text=, =select=, =combobox=, =boolean=, =file=), =default=, =options=, =required=, =optional= / =flag= (for toggleable flags and paired flag+value formatting).
+- [ ] Implement local JSON storage layer (=~/.config/avo/commands.json=) with safe read/write, auto-initialization, and validation.
+- [ ] Build template parser & command rendering engine:
+  - Substitute ={placeholder}= values with user input or fallback defaults.
+  - Render standalone boolean flags (e.g. =-d=) when toggled on/off.
+  - Render paired optional flag+value segments (e.g. =-v {vol}=) cleanly so disabling strips the entire segment.
+  - Return structured segments/positions so the TUI can highlight active fields in the live preview.
+- [ ] Write unit tests covering schema parsing, defaults, optional flag toggling, escaping, and edge cases.
+
+** Milestone 2: Inline TUI Runner & Typed Parameter Form (v1 MVP)
+Deliver the core "10-second pitch" experience: run =avo=, search, fill typed form with live preview, confirm, and execute.
+
+- [ ] Build inline Bubble Tea application (no =WithAltScreen()=) with cohesive Lipgloss styling.
+- [ ] Implement fuzzy search view over saved commands (search by name, template, description, and tags).
+- [ ] Implement dynamic typed parameter form:
+  - =text= input with pre-filled default value support.
+  - =select= picker for choosing from predefined options.
+  - =combobox= picker allowing either predefined option selection or custom free-text input.
+  - =boolean= toggle for enabling/disabling flags and optional flag groups.
+  - =file= fuzzy picker for interactively selecting local file/directory paths.
+- [ ] Build real-time live command preview bar that updates on every keystroke or toggle.
+- [ ] Build confirmation step displaying the final rendered command before running (configurable per command).
+- [ ] Add quick "append / pipe" field in the confirmation step so users can tack on one-off suffixes (e.g. =| jq .=, =--dry-run=) without modifying the saved template.
+- [ ] Implement command execution runner:
+  - Cleanly exit Bubble Tea and restore terminal state before spawning child process.
+  - Wire =os.Stdin=, =os.Stdout=, =os.Stderr= directly for full interactive command support (=ssh=, =docker -it=, etc.).
+  - Support user's configured shell (=fish=, =zsh=, =bash=) with configurable interactive flag (=-i=) for shell aliases/functions while letting users opt out if shell startup is slow.
+
+** Milestone 3: Low-Friction Capture (=avo save=) & Run History (=avo last=)
+Eliminate the "Curation Tax" and provide quick re-runs for recently executed commands.
+
+- [ ] Implement shell history readers for Fish, Zsh, and Bash to fetch the most recently executed command cleanly (unexpanded, no quote-escaping bugs).
+- [ ] Implement =avo save= (defaulting to last history command, plus explicit =--last= flag).
+- [ ] Implement =avo save "<raw command>"= for saving explicit command strings directly.
+- [ ] Support lazy saving: quickly store a raw command with minimal prompts (title/tags optional) so users can parameterize it later.
+- [ ] Implement built-in =avo= execution history storage (keep latest 20 commands with deduplication).
+- [ ] Implement =avo last= to immediately re-run (with confirmation option) the most recent command executed via =avo=.
+- [ ] Implement =avo last <N>= to open an inline selector for the last =N= executed commands.
+
+** Milestone 4: Interactive Command Management & Authoring UX
+Make editing, parameterizing, and maintaining a command library effortless (for both humans and AI agents).
+
+- [ ] Implement interactive TUI command creator & editor (=avo new=, =avo edit=).
+- [ ] Build token-based quick parameterization UI: open a raw saved command, highlight/select tokens, and convert them into typed placeholders in a few keystrokes.
+- [ ] Add shorthand option input for =select= / =combobox= fields (e.g., typing =value_a,value_b,value_c= auto-parses into options).
+- [ ] Add command management actions: delete, duplicate, filter by tag (via subcommands and inline TUI shortcuts).
+- [ ] Publish official =avo.schema.json= (JSON Schema) so code editors get validation/autocomplete and AI agents can reliably generate/edit =avo= command files.
+
+** Milestone 5: Repo-Local Configs, Power-User Extras & Distribution (v2)
+Expand =avo= into a shareable team & power-user workflow tool.
+
+- [ ] Support repo-local =.avo.json= files automatically discovered and merged with global =~/.config/avo/commands.json= (great for AI-generated project runbooks).
+- [ ] Remember recently entered values per placeholder (e.g., quick-pick previously used ports, hostnames, or environments).
+- [ ] Provide optional shell integration hooks (Fish, Zsh, Bash) for a global keybinding (e.g. =Ctrl+G=) with choice of:
+  - Paste rendered command directly into shell prompt (=Enter=).
+  - Execute immediately (=Ctrl+Enter=).
+- [ ] Support dynamic command-backed options for =select=/=combobox= (e.g., populate choices from =docker ps=, =kubectl get pods=, or =git branch=).
+- [ ] Package & distribute: =go install=, GoReleaser binaries, Homebrew formula, README with 15-second terminal demo GIF.
