@@ -50,12 +50,12 @@ Establish the foundation, strict JSON schema, config storage, and deterministic 
   - Command metadata: =id=, =name=, =description=, =tags=, =template=, =confirm= (bool).
   - Parameter definitions: =key=, =label=, =type= (=text=, =select=, =combobox=, =boolean=, =file=), =default=, =options=, =required=, =optional= / =flag= (for toggleable flags and paired flag+value formatting).
 - [X] Implement local JSON storage layer (=~/.config/avo/commands.json=) with safe read/write, auto-initialization, and validation.
-- [ ] Build template parser & command rendering engine:
+- [X] Build template parser & command rendering engine:
   - Substitute ={placeholder}= values with user input or fallback defaults.
   - Render standalone boolean flags (e.g. =-d=) when toggled on/off.
   - Render paired optional flag+value segments (e.g. =-v {vol}=) cleanly so disabling strips the entire segment.
   - Return structured segments/positions so the TUI can highlight active fields in the live preview.
-- [ ] Write unit tests covering schema parsing, defaults, optional flag toggling, escaping, and edge cases.
+- [X] Write unit tests covering schema parsing, defaults, optional flag toggling, escaping, and edge cases.
 
 ** Milestone 2: Inline TUI Runner & Typed Parameter Form (v1 MVP)
 Deliver the core "10-second pitch" experience: run =avo=, search, fill typed form with live preview, confirm, and execute.
