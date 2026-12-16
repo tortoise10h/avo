@@ -49,7 +49,7 @@ Establish the foundation, strict JSON schema, config storage, and deterministic 
 - [X] Design clean, strict JSON schema for saved commands:
   - Command metadata: =id=, =name=, =description=, =tags=, =template=, =confirm= (bool).
   - Parameter definitions: =key=, =label=, =type= (=text=, =select=, =combobox=, =boolean=, =file=), =default=, =options=, =required=, =optional= / =flag= (for toggleable flags and paired flag+value formatting).
-- [ ] Implement local JSON storage layer (=~/.config/avo/commands.json=) with safe read/write, auto-initialization, and validation.
+- [X] Implement local JSON storage layer (=~/.config/avo/commands.json=) with safe read/write, auto-initialization, and validation.
 - [ ] Build template parser & command rendering engine:
   - Substitute ={placeholder}= values with user input or fallback defaults.
   - Render standalone boolean flags (e.g. =-d=) when toggled on/off.
