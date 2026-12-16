@@ -1,19 +1,79 @@
 package ui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"fmt"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/tortoise10h/avo/internal/store"
+)
+
+// Screen identifies the currently active view inside the inline avo TUI.
+type Screen int
+
+const (
+	// ScreenSearch is the fuzzy command search and preview screen.
+	ScreenSearch Screen = iota
+)
+
+// Result holds the final outcome of an inline avo TUI session.
+type Result struct {
+	Selected  *store.Command
+	Cancelled bool
+}
 
 // Model is the root inline Bubble Tea model for avo.
 // AltScreen is intentionally never enabled so the UI renders inline below the prompt.
 type Model struct {
-	styles Styles
-	width  int
+	styles   Styles
+	width    int
+	height   int
+	screen   Screen
+	search   searchModel
+	result   Result
+	quitting bool
 }
 
-// NewModel returns a base inline Model initialized with the default Avocado styles.
-func NewModel() Model {
+// NewModel constructs an inline avo Model initialized on the fuzzy search screen
+// with the default Avocado palette styles.
+func NewModel(commands []store.Command) Model {
 	return Model{
 		styles: DefaultStyles(),
+		width:  defaultOuterWidth,
+		screen: ScreenSearch,
+		search: newSearchModel(commands),
 	}
+}
+
+// Run executes the inline Bubble Tea program for commands and returns the final
+// selection or cancellation outcome after Bubble Tea exits cleanly.
+func Run(commands []store.Command, opts ...tea.ProgramOption) (Result, error) {
+	p := tea.NewProgram(NewModel(commands), opts...)
+	finalModel, err := p.Run()
+	if err != nil {
+		return Result{}, fmt.Errorf("run inline TUI: %w", err)
+	}
+
+	m, ok := finalModel.(Model)
+	if !ok {
+		return Result{}, fmt.Errorf("unexpected final model type %T", finalModel)
+	}
+	return m.Result(), nil
+}
+
+// Result returns the selection or cancellation outcome once the session finishes.
+func (m Model) Result() Result {
+	return m.result
+}
+
+// Screen returns the currently active screen.
+func (m Model) Screen() Screen {
+	return m.screen
+}
+
+// Query returns the current search query string.
+func (m Model) Query() string {
+	return m.search.Query()
 }
 
 // Init implements tea.Model.
@@ -25,18 +85,49 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "ctrl+c", "esc", "q":
+		if msg.Width > 0 {
+			m.width = msg.Width
+		}
+		if msg.Height > 0 {
+			m.height = msg.Height
+		}
+		m.search.clampOffset(m.height)
+		return m, nil
+	}
+
+	switch m.screen {
+	case ScreenSearch:
+		selected, quit := m.search.Update(msg, m.height)
+		if quit {
+			m.quitting = true
+			m.result = Result{Cancelled: true}
+			return m, tea.Quit
+		}
+		if selected != nil {
+			m.quitting = true
+			m.result = Result{Selected: selected}
 			return m, tea.Quit
 		}
 	}
+
 	return m, nil
 }
 
 // View implements tea.Model, rendering inline (AltScreen=false).
 func (m Model) View() tea.View {
-	content := m.styles.Brand.Render("avo")
-	return tea.NewView(m.styles.Frame.Render(content))
+	if m.quitting {
+		return tea.NewView("")
+	}
+
+	outer := clampOuterWidth(m.width)
+	inner := innerWidth(m.styles.Frame, outer)
+
+	var body string
+	switch m.screen {
+	case ScreenSearch:
+		body = m.search.View(m.styles, inner, m.height)
+	}
+
+	box := m.styles.Frame.Width(outer).Render(body)
+	return tea.NewView(box + "\n")
 }

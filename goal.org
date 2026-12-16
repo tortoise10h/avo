@@ -60,8 +60,8 @@ Establish the foundation, strict JSON schema, config storage, and deterministic 
 ** Milestone 2: Inline TUI Runner & Typed Parameter Form (v1 MVP)
 Deliver the core "10-second pitch" experience: run =avo=, search, fill typed form with live preview, confirm, and execute.
 
-- [ ] Build inline Bubble Tea application (no =WithAltScreen()=) with cohesive Lipgloss styling.
-- [ ] Implement fuzzy search view over saved commands (search by name, template, description, and tags).
+- [X] Build inline Bubble Tea application (no =WithAltScreen()=) with cohesive Lipgloss styling.
+- [X] Implement fuzzy search view over saved commands (search by name, template, description, and tags).
 - [ ] Implement dynamic typed parameter form:
   - =text= input with pre-filled default value support.
   - =select= picker for choosing from predefined options.
