@@ -8,6 +8,7 @@
 - [Usage](#usage)
 - [Keybindings](#keybindings)
 - [Installation](#installation)
+  - [Quick install (macOS & Linux)](#quick-install-macos--linux)
   - [Install with Go](#install-with-go)
   - [Build from source](#build-from-source)
   - [Homebrew](#homebrew)
@@ -77,6 +78,22 @@ Keyboard shortcuts available across avo:
 | `Ctrl+C` | Quit avo immediately from any screen |
 
 ## Installation
+
+### Quick install (macOS & Linux)
+
+Downloads the latest prebuilt binary from [GitHub Releases](https://github.com/tortoise10h/avo/releases) and verifies its SHA-256 checksum:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tortoise10h/avo/main/install.sh | sh
+```
+
+You can optionally pin a version or custom directory:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tortoise10h/avo/main/install.sh | AVO_VERSION=v0.1.0 AVO_INSTALL_DIR="$HOME/.local/bin" sh
+```
+
+Windows binaries (`.zip`) are available directly on the [Releases](https://github.com/tortoise10h/avo/releases) page.
 
 ### Install with Go
 
