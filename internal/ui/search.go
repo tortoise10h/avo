@@ -29,11 +29,36 @@ type searchModel struct {
 
 func newSearchModel(commands []store.Command) searchModel {
 	copied := slices.Clone(commands)
+	sortCommandsByLastRun(copied)
 	m := searchModel{
 		commands: copied,
 	}
 	m.refilter()
 	return m
+}
+
+// sortCommandsByLastRun stably orders commands so those with a non-zero
+// LastRunAt appear first (most recent first), while never-run commands preserve
+// their original order from commands.json.
+func sortCommandsByLastRun(commands []store.Command) {
+	slices.SortStableFunc(commands, func(a, b store.Command) int {
+		aZero := a.LastRunAt.IsZero()
+		bZero := b.LastRunAt.IsZero()
+		switch {
+		case aZero && bZero:
+			return 0
+		case aZero:
+			return 1
+		case bZero:
+			return -1
+		case a.LastRunAt.After(b.LastRunAt):
+			return -1
+		case b.LastRunAt.After(a.LastRunAt):
+			return 1
+		default:
+			return 0
+		}
+	})
 }
 
 func (m searchModel) Query() string {

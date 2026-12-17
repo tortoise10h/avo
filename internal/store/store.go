@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tortoise10h/avo/internal/config"
 )
@@ -205,6 +206,33 @@ func (s *Store) Delete(id string) error {
 	}
 
 	cf.Commands = slices.Delete(cf.Commands, idx, idx+1)
+	return s.Save(cf)
+}
+
+// MarkRun updates LastRunAt for the command matching id to ranAt (UTC, defaulting
+// to time.Now when zero) and persists commands.json atomically without altering
+// command order on disk.
+func (s *Store) MarkRun(id string, ranAt time.Time) error {
+	if err := s.validatePath(); err != nil {
+		return err
+	}
+
+	cf, err := s.Load()
+	if err != nil {
+		return err
+	}
+
+	idx := slices.IndexFunc(cf.Commands, func(cmd Command) bool {
+		return cmd.ID == id
+	})
+	if idx == -1 {
+		return fmt.Errorf("%w: %q", ErrCommandNotFound, id)
+	}
+
+	if ranAt.IsZero() {
+		ranAt = time.Now()
+	}
+	cf.Commands[idx].LastRunAt = ranAt.UTC()
 	return s.Save(cf)
 }
 

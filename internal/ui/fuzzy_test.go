@@ -2,6 +2,7 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	"github.com/tortoise10h/avo/internal/store"
 )
@@ -202,4 +203,45 @@ func matchIDs(matches []SearchMatch) []string {
 		ids[i] = m.Command.ID
 	}
 	return ids
+}
+
+func TestSearchModelSortsRecentlyRunCommandsToTop(t *testing.T) {
+	t1 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+
+	cmds := []store.Command{
+		{ID: "never-1", Name: "alpha", Template: "echo alpha"},
+		{ID: "older", Name: "beta", Template: "echo beta", LastRunAt: t1},
+		{ID: "never-2", Name: "gamma", Template: "echo gamma"},
+		{ID: "newest", Name: "delta", Template: "echo delta", LastRunAt: t2},
+	}
+
+	sm := newSearchModel(cmds)
+
+	// Input slice must not be mutated in place.
+	if cmds[0].ID != "never-1" || cmds[3].ID != "newest" {
+		t.Fatalf("newSearchModel mutated caller slice: %+v", cmds)
+	}
+
+	wantOrder := []string{"newest", "older", "never-1", "never-2"}
+	gotOrder := matchIDs(sm.matches)
+	if len(gotOrder) != len(wantOrder) {
+		t.Fatalf("got %v, want %v", gotOrder, wantOrder)
+	}
+	for i := range wantOrder {
+		if gotOrder[i] != wantOrder[i] {
+			t.Fatalf("recency order mismatch at %d: got %v, want %v", i, gotOrder, wantOrder)
+		}
+	}
+
+	// On equal fuzzy scores, more recently run command breaks ties first.
+	tieCmds := []store.Command{
+		{ID: "cmd-a", Name: "run-a", Description: "utility", Tags: []string{"ops"}, Template: "echo a", LastRunAt: t1},
+		{ID: "cmd-b", Name: "run-b", Description: "utility", Tags: []string{"ops"}, Template: "echo b", LastRunAt: t2},
+	}
+	tieModel := newSearchModel(tieCmds)
+	tieMatches := FilterCommands(tieModel.commands, "ops")
+	if len(tieMatches) != 2 || tieMatches[0].Command.ID != "cmd-b" {
+		t.Fatalf("expected newer run cmd-b to win equal-score tie, got %v", matchIDs(tieMatches))
+	}
 }

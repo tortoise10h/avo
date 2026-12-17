@@ -43,6 +43,7 @@ func TestRootExecutionRecordsHistoryBeforeRunning(t *testing.T) {
 	hs := history.New(filepath.Join(cfgDir, config.HistoryFileName))
 	var out, errOut bytes.Buffer
 	var historyPresentDuringExec bool
+	var lastRunUpdatedDuringExec bool
 
 	code := executeWithDeps(
 		[]string{},
@@ -56,10 +57,14 @@ func TestRootExecutionRecordsHistoryBeforeRunning(t *testing.T) {
 			}, nil
 		},
 		func(ctx context.Context, command string, opts runner.Options) error {
-			// Verify history is already persisted before runCmd (essential for syscall.Exec).
+			// Verify history and command last_run_at are already persisted BEFORE runCmd (essential for syscall.Exec).
 			latest, err := hs.Latest()
 			if err == nil && latest.Command == "docker ps -a" && latest.CommandID == "docker-ps" {
 				historyPresentDuringExec = true
+			}
+			savedCmd, err := s.Get("docker-ps")
+			if err == nil && !savedCmd.LastRunAt.IsZero() && savedCmd.LastRunAt.Equal(latest.RanAt) {
+				lastRunUpdatedDuringExec = true
 			}
 			return nil
 		},
@@ -70,6 +75,9 @@ func TestRootExecutionRecordsHistoryBeforeRunning(t *testing.T) {
 	}
 	if !historyPresentDuringExec {
 		t.Fatal("expected execution history to be persisted BEFORE invoking runner")
+	}
+	if !lastRunUpdatedDuringExec {
+		t.Fatal("expected command last_run_at to be persisted BEFORE invoking runner")
 	}
 }
 
@@ -120,6 +128,23 @@ func TestExecuteLastImmediateRerun(t *testing.T) {
 	}
 	if gotCommand != "docker ps --all" {
 		t.Fatalf("`avo r` executed command = %q, want %q", gotCommand, "docker ps --all")
+	}
+
+	// Re-running a history entry whose command_id no longer exists in commands.json
+	// must succeed quietly without printing a warning.
+	hs := history.New(filepath.Join(cfgDir, config.HistoryFileName))
+	if _, err := hs.Record("echo ghost", "deleted-cmd-id"); err != nil {
+		t.Fatalf("Record(ghost) error = %v", err)
+	}
+	out.Reset()
+	errOut.Reset()
+	gotCommand = ""
+	code = executeWithAllDeps([]string{"last"}, &out, &errOut, d)
+	if code != 0 {
+		t.Fatalf("ghost command_id exit code = %d, want 0 (stderr=%q)", code, errOut.String())
+	}
+	if got, want := errOut.String(), "$ echo ghost\n"; got != want {
+		t.Fatalf("stderr = %q, want %q (no warning for deleted command_id)", got, want)
 	}
 }
 

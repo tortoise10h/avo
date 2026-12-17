@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tortoise10h/avo/internal/config"
 )
@@ -392,5 +393,58 @@ func TestNewDefaultUsesConfigPath(t *testing.T) {
 	}
 	if len(cf.Commands) != 0 {
 		t.Fatalf("expected empty commands, got %d", len(cf.Commands))
+	}
+}
+
+func TestStoreMarkRunUpdatesLastRunAtAndPreservesOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "commands.json")
+	st := New(path)
+
+	initial := NewCommandFile(
+		Command{ID: "alpha", Name: "alpha", Template: "echo alpha"},
+		Command{ID: "beta", Name: "beta", Template: "echo beta"},
+	)
+	if err := st.Save(initial); err != nil {
+		t.Fatalf("Save() error: %v", err)
+	}
+
+	// Zero LastRunAt should be omitted from JSON.
+	rawBefore, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error: %v", err)
+	}
+	if strings.Contains(string(rawBefore), "last_run_at") {
+		t.Fatalf("expected zero last_run_at to be omitted from JSON:\n%s", string(rawBefore))
+	}
+
+	ranAt := time.Date(2026, 12, 17, 15, 30, 0, 0, time.FixedZone("UTC+7", 7*3600))
+	if err := st.MarkRun("beta", ranAt); err != nil {
+		t.Fatalf("MarkRun(beta) error: %v", err)
+	}
+
+	cmds, err := st.List()
+	if err != nil {
+		t.Fatalf("List() error: %v", err)
+	}
+	if len(cmds) != 2 || cmds[0].ID != "alpha" || cmds[1].ID != "beta" {
+		t.Fatalf("MarkRun altered on-disk order: %+v", cmds)
+	}
+	if !cmds[0].LastRunAt.IsZero() {
+		t.Fatalf("alpha LastRunAt = %v, want zero", cmds[0].LastRunAt)
+	}
+	if !cmds[1].LastRunAt.Equal(ranAt.UTC()) || cmds[1].LastRunAt.Location() != time.UTC {
+		t.Fatalf("beta LastRunAt = %v, want %v UTC", cmds[1].LastRunAt, ranAt.UTC())
+	}
+
+	rawAfter, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() after MarkRun error: %v", err)
+	}
+	if !strings.Contains(string(rawAfter), `"last_run_at": "2026-12-17T08:30:00Z"`) {
+		t.Fatalf("expected RFC3339 UTC last_run_at in JSON, got:\n%s", string(rawAfter))
+	}
+
+	if err := st.MarkRun("missing", ranAt); !errors.Is(err, ErrCommandNotFound) {
+		t.Fatalf("MarkRun(missing) error = %v, want ErrCommandNotFound", err)
 	}
 }

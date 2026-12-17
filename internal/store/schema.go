@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 )
 
 // SchemaVersion is the current supported commands.json schema version.
@@ -31,13 +32,14 @@ func NewCommandFile(commands ...Command) CommandFile {
 
 // Command defines a saved parameterized (or raw) shell command template.
 type Command struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	Template    string   `json:"template"`
-	Confirm     bool     `json:"confirm"`
-	Params      []Param  `json:"params,omitempty"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Tags        []string  `json:"tags,omitempty"`
+	Template    string    `json:"template"`
+	Confirm     bool      `json:"confirm"`
+	Params      []Param   `json:"params,omitempty"`
+	LastRunAt   time.Time `json:"last_run_at,omitzero"`
 }
 
 // ParamType enumerates the supported typed parameter inputs.

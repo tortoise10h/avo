@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -155,11 +156,15 @@ func executeWithAllDeps(args []string, stdout, stderr io.Writer, d execDeps) int
 	return 0
 }
 
-// executeCommand persists the executed command to avo's run history BEFORE
-// invoking runCmd (critical on Unix where runner.Run replaces the process via
-// syscall.Exec), echoes the command to stderr, and runs it through the shell.
+// executeCommand persists the executed command to avo's run history and updates
+// last_run_at on the matching saved command BEFORE invoking runCmd (critical on
+// Unix where runner.Run replaces the process via syscall.Exec), echoes the
+// command to stderr, and runs it through the shell.
 func executeCommand(cmd *cobra.Command, runCmd cmdRunner, settings config.Settings, command, commandID string) error {
-	recordExecutionHistory(cmd.ErrOrStderr(), command, commandID)
+	ranAt := recordExecutionHistory(cmd.ErrOrStderr(), command, commandID)
+	if commandID != "" {
+		markCommandLastRun(cmd.ErrOrStderr(), commandID, ranAt)
+	}
 	writeCommandEcho(cmd.ErrOrStderr(), command)
 
 	return runCmd(cmd.Context(), command, runner.Options{
@@ -168,14 +173,28 @@ func executeCommand(cmd *cobra.Command, runCmd cmdRunner, settings config.Settin
 	})
 }
 
-func recordExecutionHistory(stderr io.Writer, command, commandID string) {
+func recordExecutionHistory(stderr io.Writer, command, commandID string) time.Time {
 	hs, err := history.NewDefault()
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "Warning: failed to resolve history path: %v\n", err)
+		return time.Now().UTC()
+	}
+	entry, err := hs.Record(command, commandID)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Warning: failed to save execution history: %v\n", err)
+		return time.Now().UTC()
+	}
+	return entry.RanAt
+}
+
+func markCommandLastRun(stderr io.Writer, commandID string, ranAt time.Time) {
+	s, err := store.NewDefault()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Warning: failed to resolve commands path: %v\n", err)
 		return
 	}
-	if _, err := hs.Record(command, commandID); err != nil {
-		_, _ = fmt.Fprintf(stderr, "Warning: failed to save execution history: %v\n", err)
+	if err := s.MarkRun(commandID, ranAt); err != nil && !errors.Is(err, store.ErrCommandNotFound) {
+		_, _ = fmt.Fprintf(stderr, "Warning: failed to update last_run_at for %q: %v\n", commandID, err)
 	}
 }
 

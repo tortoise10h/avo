@@ -38,7 +38,7 @@ avo is built specifically for complex, multi-parameter commands — it doesn't t
 ## Features
 
 - Inline TUI that renders directly under your prompt without hijacking the full terminal screen
-- Case-insensitive fuzzy search across command names, tags, descriptions, and templates (with multi-term matching)
+- Case-insensitive fuzzy search across command names, tags, descriptions, and templates (with multi-term matching), automatically sorting recently run commands to the top via `last_run_at`
 - Typed parameter forms: `text` inputs with defaults, `select` option lists, `combobox` presets with custom free-text fallback, `boolean` flag toggles, and an inline fuzzy `file` picker
 - Inline file picker that walks the current directory (skipping `.git`, `node_modules`, `vendor`, and similar noise) and lists explicit `/`, `~/`, and `../` paths on demand
 - Toggleable standalone flags (like `-d`) and paired optional flag+value options (like `-v {volume}` or `-vf scale={value}`) — turning one off strips both the flag and its argument cleanly without leaving stray spaces
@@ -145,7 +145,7 @@ avo stores your command templates in `~/.config/avo/commands.json` (respecting `
 }
 ```
 
-Every `{placeholder}` in `template` maps to a parameter in `params`. Double-brace expressions like `{{.Names}}` (used by `docker`/`kubectl` `--format`) and `\{escaped}` tokens are left untouched as literal text.
+Every `{placeholder}` in `template` maps to a parameter in `params`. Double-brace expressions like `{{.Names}}` (used by `docker`/`kubectl` `--format`) and `\{escaped}` tokens are left untouched as literal text. When you execute a command through `avo`, avo automatically records a UTC `last_run_at` timestamp on that command so your most recently used commands float to the top next time you open `avo`.
 
 | Parameter type | What it does |
 | --- | --- |
