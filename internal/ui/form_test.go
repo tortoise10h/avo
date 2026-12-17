@@ -66,15 +66,15 @@ func TestFormTextComboboxSelectBooleanAndOptionalToggle(t *testing.T) {
 		t.Fatalf("expected combobox right cycle to select 3307 cleanly without fake spaces:\n%s", plain)
 	}
 	// Quiet unfocused rows: unfocused select (image_tag) should not display unselected options,
-	// and unfocused boolean (detached) should show plain "on" rather than "[✓] -d".
+	// and unfocused boolean (detached) shows plain "on" without checkbox clutter.
 	if strings.Contains(plain, "8.0") || strings.Contains(plain, "latest") {
 		t.Fatalf("unfocused select should collapse to current value only:\n%s", plain)
 	}
-	if strings.Contains(plain, "[✓] -d") {
-		t.Fatalf("unfocused boolean should collapse to quiet on/off:\n%s", plain)
+	if strings.Contains(plain, "[✓]") || !strings.Contains(plain, "detached (-d)     on") {
+		t.Fatalf("unfocused boolean should render cleanly without checkbox:\n%s", plain)
 	}
-	// Contextual footer on combobox (required) shows preset hint but not space toggle.
-	if !strings.Contains(plain, "←→ preset") || strings.Contains(plain, "space toggle") {
+	// Contextual footer on combobox (required) shows preset hint but not space exclude/include.
+	if !strings.Contains(plain, "←→ preset") || strings.Contains(plain, "space exclude") || strings.Contains(plain, "space include") {
 		t.Fatalf("expected contextual footer for required combobox:\n%s", plain)
 	}
 
@@ -92,20 +92,24 @@ func TestFormTextComboboxSelectBooleanAndOptionalToggle(t *testing.T) {
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	tm, _ = tm.Update(keyText("l")) // vim 'l' also cycles right on select
 
-	// 4. Move down to detached (-d) (boolean): toggle OFF with space.
+	// 4. Move down to detached (-d) (boolean): toggle OFF with space -> crossed out & off.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm, _ = tm.Update(keyText(" "))
-	plain = stripANSI(tm.View().Content)
-	if !strings.Contains(plain, "[ ] -d") {
-		t.Fatalf("expected boolean toggle OFF to show [ ] -d:\n%s", plain)
+	raw := tm.View().Content
+	plain = stripANSI(raw)
+	if !strings.Contains(plain, "detached (-d)     off") || !strings.Contains(plain, "space include") {
+		t.Fatalf("expected boolean toggle OFF to show off and space include:\n%s", plain)
+	}
+	if !strings.Contains(raw, "\x1b[") || !strings.Contains(raw, "9m") {
+		t.Fatalf("expected ANSI strikethrough (SGR 9) on excluded field label")
 	}
 
 	// 5. Move down to volume (-v) (optional flag+value): toggle OFF with space.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	tm, _ = tm.Update(keyText(" "))
 	plain = stripANSI(tm.View().Content)
-	if !strings.Contains(plain, "[ ] mysql-vol:/var/lib/mysql") {
-		t.Fatalf("expected optional flag+value toggle OFF without repeated flag:\n%s", plain)
+	if !strings.Contains(plain, "volume (-v)       mysql-vol:/var/lib/mysql") || !strings.Contains(plain, "space include") {
+		t.Fatalf("expected optional flag+value toggle OFF with space include:\n%s", plain)
 	}
 
 	// Submit with Enter.

@@ -24,7 +24,7 @@ func highlightTemplate(cmd store.Command, s Styles) string {
 
 	for _, tok := range tokens {
 		if tok.Kind == template.TokenLiteral {
-			writeHighlightedLiteral(&b, tok.Text, s, s.Muted, &seenBinary, &atWordStart)
+			writeHighlightedLiteral(&b, tok.Text, s, s.Text, s.Muted, &seenBinary, &atWordStart)
 			continue
 		}
 
@@ -67,14 +67,14 @@ func highlightRendered(cmd store.Command, res template.Result, input template.In
 	for _, seg := range res.Segments {
 		switch seg.Kind {
 		case template.SegmentLiteral:
-			writeHighlightedLiteral(&b, seg.Text, s, s.Cream, &seenBinary, &atWordStart)
+			writeHighlightedLiteral(&b, seg.Text, s, s.Muted, s.Muted, &seenBinary, &atWordStart)
 
 		case template.SegmentFlag:
 			seenBinary = true
 			if focusedKey != "" && seg.ParamKey == focusedKey {
 				b.WriteString(s.TokActive.Render(seg.Text))
 			} else {
-				b.WriteString(s.Cream.Render(seg.Text))
+				b.WriteString(s.Green.Render(seg.Text))
 			}
 			atWordStart = false
 
@@ -126,7 +126,7 @@ func writeHighlightedParamSegment(
 		parts := strings.Split(p.Format, "{value}")
 		for i, part := range parts {
 			if part != "" {
-				writeHighlightedLiteral(b, part, s, s.Cream, seenBinary, atWordStart)
+				writeHighlightedLiteral(b, part, s, s.Muted, s.Muted, seenBinary, atWordStart)
 			}
 			if i < len(parts)-1 {
 				writeHighlightedValue(b, innerVal, focused, valueStyle, s)
@@ -143,7 +143,7 @@ func writeHighlightedParamSegment(
 		}
 		prefix := p.Flag + sep
 		if strings.HasPrefix(segText, prefix) {
-			b.WriteString(s.Cream.Render(p.Flag))
+			b.WriteString(s.Muted.Render(p.Flag))
 			b.WriteString(sep)
 			writeHighlightedValue(b, segText[len(prefix):], focused, valueStyle, s)
 			*atWordStart = false
@@ -174,7 +174,7 @@ func resolveInputValue(p store.Param, input template.Input) string {
 
 // writeHighlightedLiteral scans raw literal text in one pass, preserving spaces
 // verbatim and styling each non-whitespace word once.
-func writeHighlightedLiteral(b *strings.Builder, text string, s Styles, flagStyle lipgloss.Style, seenBinary, atWordStart *bool) {
+func writeHighlightedLiteral(b *strings.Builder, text string, s Styles, wordStyle, flagStyle lipgloss.Style, seenBinary, atWordStart *bool) {
 	n := len(text)
 	i := 0
 	for i < n {
@@ -201,7 +201,7 @@ func writeHighlightedLiteral(b *strings.Builder, text string, s Styles, flagStyl
 		case *atWordStart && strings.HasPrefix(word, "-"):
 			b.WriteString(flagStyle.Render(word))
 		default:
-			b.WriteString(s.Text.Render(word))
+			b.WriteString(wordStyle.Render(word))
 		}
 		*atWordStart = false
 	}
@@ -216,7 +216,7 @@ func writeRequiredPlaceholder(b *strings.Builder, p store.Param, s Styles, seenB
 		parts := strings.Split(p.Format, "{value}")
 		for i, part := range parts {
 			if part != "" {
-				writeHighlightedLiteral(b, part, s, s.Muted, seenBinary, atWordStart)
+				writeHighlightedLiteral(b, part, s, s.Text, s.Muted, seenBinary, atWordStart)
 			}
 			if i < len(parts)-1 {
 				b.WriteString(s.Cream.Render(placeholder))

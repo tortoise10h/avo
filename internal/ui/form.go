@@ -684,15 +684,18 @@ func (m formModel) View(s Styles, inner int, termHeight int) string {
 			ptr = s.GreenBold.Render("❯ ")
 		}
 
-		labelPlain := padRight(truncatePlain(f.param.DisplayLabel(), formLabelMaxWidth), formLabelColWidth)
+		labelText := truncatePlain(f.param.DisplayLabel(), formLabelMaxWidth)
+		labelPad := strings.Repeat(" ", max(formLabelColWidth-lipgloss.Width(labelText), 0))
 		var label string
 		switch {
+		case focused && !f.enabled:
+			label = s.Cream.Strikethrough(true).Render(labelText) + labelPad
 		case focused:
-			label = s.CreamBold.Render(labelPlain)
+			label = s.CreamBold.Render(labelText) + labelPad
 		case !f.enabled:
-			label = s.Dim.Render(labelPlain)
+			label = s.Dim.Strikethrough(true).Render(labelText) + labelPad
 		default:
-			label = s.Muted.Render(labelPlain)
+			label = s.Muted.Render(labelText) + labelPad
 		}
 
 		showRequiredHint := focused && m.missingKey != "" && m.missingKey == f.param.Key
@@ -748,7 +751,11 @@ func (m formModel) helpPairs() [][2]string {
 		pairs = append(pairs, [2]string{"←→", "preset"})
 	}
 	if f.param.IsToggleable() {
-		pairs = append(pairs, [2]string{"space", "toggle"})
+		label := "exclude"
+		if !f.enabled {
+			label = "include"
+		}
+		pairs = append(pairs, [2]string{"space", label})
 	}
 	pairs = append(pairs, [2]string{"↵", "confirm"}, [2]string{"esc", "back"})
 	return pairs
@@ -774,7 +781,7 @@ func (m formModel) renderControl(f formField, focused bool, showRequired bool, s
 }
 
 // renderUnfocusedControl keeps inactive rows quiet and scannable: plain current
-// value only, with no competing pills, checkboxes, repeated flags, or option lists.
+// value only, aligned in the exact same column as the focused control.
 func renderUnfocusedControl(f formField, s Styles, maxWidth int) string {
 	switch f.param.Type {
 	case store.ParamTypeBoolean:
@@ -785,14 +792,20 @@ func renderUnfocusedControl(f formField, s Styles, maxWidth int) string {
 
 	case store.ParamTypeSelect:
 		if f.param.Optional && !f.enabled {
-			return s.Dim.Render(truncatePlain("off", maxWidth))
+			return s.Dim.Strikethrough(true).Render(truncatePlain(f.selected, maxWidth))
 		}
 		return s.Text.Render(truncatePlain(f.selected, maxWidth))
 
 	default: // text, combobox, file
 		val := f.input.Value()
 		if f.param.Optional {
-			if !f.enabled || val == "" {
+			if !f.enabled {
+				if val == "" {
+					return s.Dim.Render(truncatePlain("off", maxWidth))
+				}
+				return s.Dim.Strikethrough(true).Render(truncatePlain(val, maxWidth))
+			}
+			if val == "" {
 				return s.Dim.Render(truncatePlain("off", maxWidth))
 			}
 			return s.Text.Render(truncatePlain(val, maxWidth))
@@ -805,37 +818,22 @@ func renderUnfocusedControl(f formField, s Styles, maxWidth int) string {
 }
 
 func renderBooleanControl(f formField, s Styles, maxWidth int) string {
-	flag := f.param.Flag
 	if f.enabled {
-		if maxWidth <= 4 {
-			return s.GreenBold.Render(truncatePlain("[✓]", maxWidth))
-		}
-		return s.GreenBold.Render("[✓]") + " " + s.Bright.Render(truncatePlain(flag, maxWidth-4))
+		return s.Bright.Render(truncatePlain("on", maxWidth))
 	}
-	return s.Dim.Render(truncatePlain("[ ] "+flag, maxWidth))
+	return s.Dim.Render(truncatePlain("off", maxWidth))
 }
 
 func renderTextControl(f formField, showRequired bool, s Styles, maxWidth int) string {
 	val := f.input.Value()
 
-	if f.param.Optional {
-		if !f.enabled {
-			rest := val
-			if rest == "" {
-				rest = "off"
-			}
-			return s.Dim.Render(truncatePlain("[ ] "+rest, maxWidth))
+	if f.param.Optional && !f.enabled {
+		if val == "" {
+			return s.Dim.Render(truncatePlain("off", maxWidth))
 		}
-
-		styledPrefix := s.GreenBold.Render("[✓]") + " "
-		rem := maxWidth - 4
-		if rem <= 0 {
-			return s.GreenBold.Render(truncatePlain("[✓]", maxWidth))
-		}
-		return styledPrefix + f.input.RenderFocused(s, rem)
+		return s.Dim.Strikethrough(true).Render(truncatePlain(val, maxWidth))
 	}
 
-	// Required text / file field.
 	if showRequired && val == "" && maxWidth >= 10 {
 		return s.GreenBold.Render("▏") + " " + s.Cream.Render("required")
 	}
@@ -843,24 +841,15 @@ func renderTextControl(f formField, showRequired bool, s Styles, maxWidth int) s
 }
 
 func renderSelectControl(f formField, s Styles, maxWidth int) string {
-	var prefixStyled string
-	rem := maxWidth
-
-	if f.param.Optional {
-		if !f.enabled {
-			return s.Dim.Render(truncatePlain("[ ] "+strings.Join(f.param.Options, "  "), maxWidth))
-		}
-		prefixStyled = s.GreenBold.Render("[✓]") + " "
-		rem -= 4
-		if rem <= 0 {
-			return s.GreenBold.Render(truncatePlain("[✓]", maxWidth))
-		}
+	if f.param.Optional && !f.enabled {
+		return s.Dim.Strikethrough(true).Render(truncatePlain(f.selected, maxWidth))
 	}
 
 	opts := f.param.Options
 	if len(opts) == 0 {
-		return prefixStyled
+		return ""
 	}
+	rem := maxWidth
 
 	activeIdx := 0
 	for i, opt := range opts {
@@ -918,7 +907,6 @@ func renderSelectControl(f formField, s Styles, maxWidth int) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(prefixStyled)
 	if start > 0 {
 		b.WriteString(s.Dim.Render("‹ "))
 	}
@@ -953,56 +941,43 @@ func renderComboboxControl(f formField, showRequired bool, s Styles, maxWidth in
 		hintsPlain = "(" + strings.Join(f.param.Options, " · ") + ")"
 	}
 
-	var prefixStyled string
-	rem := maxWidth
-	if f.param.Optional {
-		if !f.enabled {
-			summary := "[ ] " + val
-			if val == "" {
-				summary = "[ ] off"
-			}
-			if hintsPlain != "" {
-				summary += "   " + hintsPlain
-			}
-			return s.Dim.Render(truncatePlain(summary, maxWidth))
+	if f.param.Optional && !f.enabled {
+		if val == "" {
+			return s.Dim.Render(truncatePlain("off", maxWidth))
 		}
-		prefixStyled = s.GreenBold.Render("[✓]") + " "
-		rem -= 4
-		if rem <= 0 {
-			return s.GreenBold.Render(truncatePlain("[✓]", maxWidth))
-		}
+		return s.Dim.Strikethrough(true).Render(truncatePlain(val, maxWidth))
 	}
 
-	if showRequired && val == "" && rem >= 10 {
-		return prefixStyled + s.GreenBold.Render("▏") + " " + s.Cream.Render("required")
+	if showRequired && val == "" && maxWidth >= 10 {
+		return s.GreenBold.Render("▏") + " " + s.Cream.Render("required")
 	}
 
 	// Reserve space for hints if possible, while keeping a sensible minimum for typing.
-	valBudget := rem
+	valBudget := maxWidth
 	if hintsPlain != "" {
 		hintNeed := 3 + lipgloss.Width(hintsPlain)
-		if rem-hintNeed >= max(lipgloss.Width(val)+1, 8) {
-			valBudget = rem - hintNeed
+		if maxWidth-hintNeed >= max(lipgloss.Width(val)+1, 8) {
+			valBudget = maxWidth - hintNeed
 		}
 	}
 	valStyled := f.input.RenderFocused(s, valBudget)
 	valW := lipgloss.Width(valStyled)
 
 	if len(f.param.Options) == 0 {
-		return prefixStyled + valStyled
+		return valStyled
 	}
 
-	hintBudget := rem - valW - 3 // 3 spaces gap between value and hints
+	hintBudget := maxWidth - valW - 3 // 3 spaces gap between value and hints
 	if hintBudget < 4 {
-		return prefixStyled + valStyled
+		return valStyled
 	}
 
 	hintsStyled := renderComboboxHints(f.param.Options, val, s, hintBudget)
 	if hintsStyled == "" {
-		return prefixStyled + valStyled
+		return valStyled
 	}
 
-	return prefixStyled + valStyled + "   " + hintsStyled
+	return valStyled + "   " + hintsStyled
 }
 
 func renderComboboxHints(options []string, current string, s Styles, maxWidth int) string {
