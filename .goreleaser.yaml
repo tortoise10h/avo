@@ -1,0 +1,64 @@
+version: 2
+
+project_name: avo
+
+builds:
+  - id: avo
+    main: .
+    binary: avo
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/tortoise10h/avo/cmd.Version={{.Tag}}
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    ids:
+      - avo
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^doc:"
+      - "^chore:"
+      - "^init:"
+      - Merge pull request
+      - Merge branch
+  groups:
+    - title: Features
+      regexp: '^(ft|feat)(\([[:word:]-]+\))?!?:.+$'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^fix(\([[:word:]-]+\))?!?:.+$'
+      order: 1
+    - title: Refactors
+      regexp: '^refactor(\([[:word:]-]+\))?!?:.+$'
+      order: 2
+    - title: Other
+      order: 999
+
+release:
+  prerelease: auto
