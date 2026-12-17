@@ -75,6 +75,62 @@ func FilterCommands(commands []store.Command, query string) []SearchMatch {
 	return matches
 }
 
+// filterComboboxOptions performs case-insensitive fuzzy search over combobox
+// presets using AND semantics across whitespace-separated query terms.
+// When query is empty or whitespace-only, all options are returned in their
+// original order.
+func filterComboboxOptions(options []string, query string) []string {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return slices.Clone(options)
+	}
+
+	terms := strings.Fields(trimmed)
+	type scoredOpt struct {
+		value string
+		index int
+		score int
+	}
+
+	scored := make([]scoredOpt, 0, len(options))
+	for i, opt := range options {
+		total := 0
+		matchedAll := true
+		for _, term := range terms {
+			s, ok := fuzzyScore(term, opt)
+			if !ok {
+				matchedAll = false
+				break
+			}
+			total += s
+		}
+		if !matchedAll {
+			continue
+		}
+		scored = append(scored, scoredOpt{
+			value: opt,
+			index: i,
+			score: total,
+		})
+	}
+
+	slices.SortStableFunc(scored, func(a, b scoredOpt) int {
+		if a.score != b.score {
+			if a.score > b.score {
+				return -1
+			}
+			return 1
+		}
+		return a.index - b.index
+	})
+
+	out := make([]string, len(scored))
+	for i, s := range scored {
+		out[i] = s.value
+	}
+	return out
+}
+
 func matchCommand(cmd store.Command, fullQuery string, terms []string) (int, bool) {
 	total := 0
 

@@ -42,7 +42,7 @@ avo is built specifically for complex, multi-parameter commands — it doesn't t
 
 - Inline TUI that renders directly under your prompt without hijacking the full terminal screen
 - Case-insensitive fuzzy search across command names, tags, descriptions, and templates (with multi-term matching), automatically sorting recently run commands to the top via `last_run_at`
-- Typed parameter forms: `text` inputs with defaults, `select` option lists, `combobox` presets with custom free-text fallback, `boolean` flag toggles, and an inline fuzzy `file` picker
+- Typed parameter forms: `text` inputs with defaults, `select` option lists, fuzzy-searchable `combobox` presets with custom free-text fallback, `boolean` flag toggles, and an inline fuzzy `file` picker
 - Inline file picker that walks the current directory (skipping `.git`, `node_modules`, `vendor`, and similar noise) and lists explicit `/`, `~/`, and `../` paths on demand
 - Toggleable standalone flags (like `-d`) and paired optional flag+value options (like `-v {volume}` or `-vf scale={value}`) — turning one off strips both the flag and its argument cleanly without leaving stray spaces
 - Live command preview that updates on every keystroke or toggle and highlights the currently focused parameter
@@ -68,12 +68,12 @@ Keyboard shortcuts available across avo:
 
 | Keybinding | Description |
 | --- | --- |
-| `↑` / `↓` or `Ctrl+P` / `Ctrl+N` | Move selection in search or `avo last <N>` (`j`/`k` also work in `avo last`), switch form fields, or navigate file picker results |
-| `PgUp` / `PgDn` | Jump a page up or down in search results, `avo last <N>`, or file picker |
-| `Tab` / `Shift+Tab` | Move to the next or previous form field (also exits the open file picker) |
-| `←` / `→` | Cycle options in `select` (`h`/`l` also work) and presets in `combobox`, or move the cursor in text inputs |
+| `↑` / `↓` or `Ctrl+P` / `Ctrl+N` | Move selection in search or `avo last <N>` (`j`/`k` also work in `avo last`), switch form fields, or navigate `combobox` / `file` picker results |
+| `PgUp` / `PgDn` | Jump a page up or down in search results, `avo last <N>`, or `combobox` / `file` picker |
+| `Tab` / `Shift+Tab` | Move to the next or previous form field (also commits/exits open `combobox` or `file` pickers) |
+| `←` / `→` | Cycle options in `select` (`h`/`l` also work), or move the cursor in text, `combobox`, and `file` inputs |
 | `Space` / `Ctrl+T` | Toggle a `boolean` flag or include/exclude an optional parameter |
-| `↵` | Select a command, pick the highlighted file, submit the form, or run on the confirm screen |
+| `↵` | Select a command, pick a highlighted `combobox` preset or `file`, submit the form, or run on the confirm screen |
 | `Ctrl+A` / `Ctrl+E` (or `Home` / `End`) | Jump to the start or end of the current input |
 | `Ctrl+W` / `Ctrl+U` | Delete the previous word, or clear to the start of the line |
 | `Esc` | Go back to the previous screen (or quit from search / `avo last`; `q` also quits `avo last`) |
@@ -170,7 +170,7 @@ Every `{placeholder}` in `template` maps to a parameter in `params`. Double-brac
 | --- | --- |
 | `text` | Free-text input with an optional `default` value |
 | `select` | Pick from a fixed list of `options` |
-| `combobox` | Cycle through preset `options` or type any custom value |
+| `combobox` | Fuzzy-search and pick from preset `options` inline, or type any custom value |
 | `boolean` | Toggle a standalone `flag` (e.g. `"-d"`) on or off |
 | `file` | Fuzzy-pick a local file or directory path inline |
 

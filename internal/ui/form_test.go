@@ -59,11 +59,25 @@ func TestFormTextComboboxSelectBooleanAndOptionalToggle(t *testing.T) {
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // password
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // dest_port
 
-	// Cycle right: 3306 -> 3307.
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	plain = stripANSI(tm.View().Content)
+	// Untouched combobox shows all presets even though default "3306" is filled.
+	if !strings.Contains(plain, "3306") || !strings.Contains(plain, "3307") || !strings.Contains(plain, "13306") {
+		t.Fatalf("expected untouched combobox dropdown to show all presets:\n%s", plain)
+	}
+	// Contextual footer on combobox (required, unselected) shows ↑↓ preset, tab field, and ↵ confirm.
+	if !strings.Contains(plain, "↑↓ preset") || !strings.Contains(plain, "tab field") || !strings.Contains(plain, "↵ confirm") || strings.Contains(plain, "space exclude") || strings.Contains(plain, "space include") {
+		t.Fatalf("expected contextual footer for required combobox:\n%s", plain)
+	}
+
+	// Step into presets with Down twice: 3306 -> 3307 (live preview updates, footer switches to ↵ select).
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	plain = stripANSI(tm.View().Content)
 	if !strings.Contains(plain, "-p 3307:3306") {
-		t.Fatalf("expected combobox right cycle to select 3307 cleanly without fake spaces:\n%s", plain)
+		t.Fatalf("expected combobox down selection to preview 3307 cleanly without fake spaces:\n%s", plain)
+	}
+	if !strings.Contains(plain, "↵ select") {
+		t.Fatalf("expected footer to show ↵ select while preset is highlighted:\n%s", plain)
 	}
 	// Quiet unfocused rows: unfocused select (image_tag) should not display unselected options,
 	// and unfocused boolean (detached) shows plain "on" without checkbox clutter.
@@ -73,22 +87,30 @@ func TestFormTextComboboxSelectBooleanAndOptionalToggle(t *testing.T) {
 	if strings.Contains(plain, "[✓]") || !strings.Contains(plain, "detached (-d)     on") {
 		t.Fatalf("unfocused boolean should render cleanly without checkbox:\n%s", plain)
 	}
-	// Contextual footer on combobox (required) shows preset hint but not space exclude/include.
-	if !strings.Contains(plain, "←→ preset") || strings.Contains(plain, "space exclude") || strings.Contains(plain, "space include") {
-		t.Fatalf("expected contextual footer for required combobox:\n%s", plain)
-	}
 
-	// Type custom free-text value in combobox ("4406").
+	// Type custom free-text value in combobox ("4406") -> no preset matches, live preview uses custom value.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	for _, r := range "4406" {
 		tm, _ = tm.Update(keyText(string(r)))
 	}
-	// Right from custom value cycles back to first option ("3306"), then right to "3307".
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	plain = stripANSI(tm.View().Content)
+	if !strings.Contains(plain, "-p 4406:3306") || !strings.Contains(plain, "No matching presets") {
+		t.Fatalf("expected custom combobox value and no-matching-presets hint:\n%s", plain)
+	}
 
-	// 3. Move down to image_tag (select): cycle right 8.4 -> 8.0 -> latest.
+	// Clear and fuzzy-search for "7" -> filters to "3307", pick with Down + Enter -> commits & advances to image_tag.
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	tm, _ = tm.Update(keyText("7"))
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	tm, teaCmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if teaCmd != nil {
+		t.Fatal("Enter on highlighted combobox preset should commit and advance, not submit")
+	}
+	if got := tm.(Model).form.FocusedKey(); got != "image_tag" {
+		t.Fatalf("after picking combobox preset, FocusedKey() = %q, want %q", got, "image_tag")
+	}
+
+	// 3. On image_tag (select): cycle right 8.4 -> 8.0 -> latest.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	tm, _ = tm.Update(keyText("l")) // vim 'l' also cycles right on select
 
@@ -439,7 +461,7 @@ func TestFormAndFilePickerAlignmentAndNoLeakedANSIAcrossWidths(t *testing.T) {
 			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // open form
 
 			for range tc.focusMove {
-				tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+				tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 			}
 
 			view := tm.View()
@@ -568,6 +590,216 @@ func TestSelectSlidingWindowMaxThreeWithArrows(t *testing.T) {
 				}
 				if strings.Contains(plain, "eu-central-1") || strings.Contains(plain, "ap-northeast-1") {
 					t.Fatalf("width=140: should show at most 3 options, got:\n%s", plain)
+				}
+			}
+		}
+	})
+}
+
+func TestComboboxFuzzySearchCustomValueAndNavigation(t *testing.T) {
+	regions := []string{
+		"us-east-1", "us-east-2", "us-west-1", "us-west-2", "eu-west-1",
+		"eu-west-2", "eu-central-1", "eu-north-1", "ap-southeast-1", "ap-southeast-2",
+		"ap-northeast-1", "ap-northeast-2", "ap-south-1", "ca-central-1", "sa-east-1",
+	}
+
+	t.Run("fuzzy search, custom value protection, cursor arrows, and single-field flow", func(t *testing.T) {
+		cmd := store.Command{
+			ID:       "aws-ec2",
+			Name:     "aws-ec2",
+			Template: "aws ec2 describe-instances --region {region}",
+			Params: []store.Param{
+				{Key: "region", Label: "region", Type: store.ParamTypeCombobox, Default: store.StringDefault("us-east-1"), Options: regions},
+			},
+		}
+
+		var tm tea.Model = NewModel([]store.Command{cmd})
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // open form (combobox opens with all presets)
+
+		// Untouched default shows full preset list (first page) without filtering down to us-east-1 only.
+		plain := stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "us-east-1") || !strings.Contains(plain, "us-east-2") || !strings.Contains(plain, "eu-west-1") {
+			t.Fatalf("expected untouched combobox to list multiple presets:\n%s", plain)
+		}
+
+		// Clear default and type "eu" -> fuzzy-filters to EU regions, hides US regions.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		for _, r := range "eu" {
+			tm, _ = tm.Update(keyText(string(r)))
+		}
+		plain = stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "eu-west-1") || !strings.Contains(plain, "eu-central-1") {
+			t.Fatalf("expected fuzzy filter 'eu' to match EU regions:\n%s", plain)
+		}
+		if strings.Contains(plain, "us-east-1") {
+			t.Fatalf("expected non-matching us-east-1 to be filtered out:\n%s", plain)
+		}
+		// While unselected (cursor=-1), live preview must show exact typed text "eu", not "eu-west-1".
+		if !strings.Contains(plain, "--region eu") || strings.Contains(plain, "--region eu-west-1") {
+			t.Fatalf("expected live preview to keep typed custom text until user arrows down:\n%s", plain)
+		}
+
+		// Down highlights top match (eu-west-1) and previews it; Up returns to typed text ("eu").
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		plain = stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "--region eu-west-1") || !strings.Contains(plain, "↵ select") {
+			t.Fatalf("expected Down to highlight eu-west-1 and preview it:\n%s", plain)
+		}
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+		plain = stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "--region eu") || !strings.Contains(plain, "↵ run") {
+			t.Fatalf("expected Up from first preset to return to custom typed input:\n%s", plain)
+		}
+
+		// Left/Right arrows move cursor inside combobox input text cleanly.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		for _, r := range "e-1" {
+			tm, _ = tm.Update(keyText(string(r)))
+		}
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+		tm, _ = tm.Update(keyText("u")) // "e-1" -> "eu-1"
+		plain = stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "--region eu-1") || !strings.Contains(plain, "eu-west-1") {
+			t.Fatalf("expected Left arrow cursor editing to produce 'eu-1' and fuzzy-match eu-west-1:\n%s", plain)
+		}
+
+		// Multi-term fuzzy search: "eu cen" narrows strictly to eu-central-1.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		for _, r := range "eu cen" {
+			tm, _ = tm.Update(keyText(string(r)))
+		}
+		plain = stripANSI(tm.View().Content)
+		if !strings.Contains(plain, "eu-central-1") || strings.Contains(plain, "eu-west-1") {
+			t.Fatalf("expected multi-term query 'eu cen' to match only eu-central-1:\n%s", plain)
+		}
+
+		// Down + Enter commits eu-central-1 and closes dropdown (single field); second Enter submits.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		tm, teaCmd := tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if teaCmd != nil {
+			t.Fatal("Enter on highlighted preset in single-field form should commit and close dropdown before submitting")
+		}
+		// Down on closed single-field combobox re-opens dropdown; Up returns to input.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		if !tm.(Model).form.fields[0].comboOpen {
+			t.Fatal("expected Down on closed single-field combobox to re-open dropdown")
+		}
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+		tm, teaCmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if teaCmd == nil {
+			t.Fatal("expected Enter when unselected to submit committed value")
+		}
+		want := "aws ec2 describe-instances --region eu-central-1"
+		if got := tm.(Model).Result().RenderedCommand; got != want {
+			t.Fatalf("RenderedCommand = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("pressing Enter with partial prefix submits exact custom text", func(t *testing.T) {
+		cmd := store.Command{
+			ID:       "deploy",
+			Name:     "deploy",
+			Template: "deploy --env {env}",
+			Params: []store.Param{
+				{Key: "env", Label: "env", Type: store.ParamTypeCombobox, Options: []string{"prod-us-east-1", "prod-eu-west-1", "staging"}},
+			},
+		}
+
+		var tm tea.Model = NewModel([]store.Command{cmd})
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+		// Type "prod" (matches 2 presets) and press Enter directly without arrowing down.
+		for _, r := range "prod" {
+			tm, _ = tm.Update(keyText(string(r)))
+		}
+		tm, teaCmd := tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if teaCmd == nil {
+			t.Fatal("expected Enter without highlighted preset to submit exact custom text")
+		}
+		if got, want := tm.(Model).Result().RenderedCommand, "deploy --env prod"; got != want {
+			t.Fatalf("RenderedCommand = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Tab commits highlighted preset and optional combobox toggles cleanly", func(t *testing.T) {
+		cmd := store.Command{
+			ID:       "kubectl-logs",
+			Name:     "kubectl-logs",
+			Template: "kubectl logs {ns} {pod}",
+			Params: []store.Param{
+				{Key: "ns", Label: "namespace", Type: store.ParamTypeCombobox, Optional: true, Flag: "-n", Options: []string{"default", "kube-system", "payments-prod", "payments-staging"}},
+				{Key: "pod", Label: "pod", Type: store.ParamTypeText, Default: store.StringDefault("api-0")},
+			},
+		}
+
+		var tm tea.Model = NewModel([]store.Command{cmd})
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+		// Optional combobox without default starts disabled; typing auto-enables and filters.
+		for _, r := range "pay" {
+			tm, _ = tm.Update(keyText(string(r)))
+		}
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // payments-prod
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // payments-staging
+		// Tab commits payments-staging and moves focus to pod.
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		if got := tm.(Model).form.FocusedKey(); got != "pod" {
+			t.Fatalf("after Tab, FocusedKey() = %q, want %q", got, "pod")
+		}
+		tm, teaCmd := tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if teaCmd == nil {
+			t.Fatal("expected submit on Enter")
+		}
+		want := "kubectl logs -n payments-staging api-0"
+		if got := tm.(Model).Result().RenderedCommand; got != want {
+			t.Fatalf("RenderedCommand = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("alignment and no leaked ANSI across narrow and wide widths", func(t *testing.T) {
+		longOptions := append(regions, "super-long-custom-kubernetes-namespace-production-eu-central-cluster-01")
+		cmd := store.Command{
+			ID:       "aws-long",
+			Name:     "aws-long",
+			Template: "aws ec2 describe-instances --region {region}",
+			Params: []store.Param{
+				{Key: "region", Label: "region", Type: store.ParamTypeCombobox, Default: store.StringDefault("ap-southeast-1"), Options: longOptions},
+			},
+		}
+
+		for _, tc := range []struct {
+			width     int
+			wantOuter int
+			query     string
+		}{
+			{width: 48, wantOuter: 60, query: ""},
+			{width: 60, wantOuter: 60, query: "super"},
+			{width: 80, wantOuter: 80, query: "eu"},
+			{width: 140, wantOuter: 140, query: "zzzz-no-match"},
+		} {
+			var tm tea.Model = NewModel([]store.Command{cmd})
+			tm, _ = tm.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			if tc.query != "" {
+				tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+				for _, r := range tc.query {
+					tm, _ = tm.Update(keyText(string(r)))
+				}
+			}
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+
+			raw := strings.TrimSuffix(tm.View().Content, "\n")
+			for i, line := range strings.Split(raw, "\n") {
+				if w := lipgloss.Width(line); w != tc.wantOuter {
+					t.Errorf("width=%d query=%q line %d width=%d, want %d\nline: %q", tc.width, tc.query, i, w, tc.wantOuter, stripANSI(line))
+				}
+				stripped := stripANSI(line)
+				if loc := reLeakedANSI.FindString(stripped); loc != "" {
+					t.Errorf("width=%d query=%q line %d leaked ANSI %q", tc.width, tc.query, i, loc)
 				}
 			}
 		}

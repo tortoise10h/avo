@@ -49,7 +49,7 @@ func (in *lineInput) Insert(rs []rune) {
 // movement, deletions, and printable text). When allowSpace is false, space
 // keys are left unhandled so callers (e.g. toggleable fields) can bind space.
 // When allowHorizNav is false, left/right arrow keys are left unhandled so
-// callers (e.g. combobox option cycling) can bind left/right.
+// callers can bind left/right to custom navigation.
 func (in *lineInput) HandleMsg(msg tea.Msg, allowSpace bool, allowHorizNav bool) (handled bool, changed bool) {
 	switch msg := msg.(type) {
 	case tea.PasteMsg:

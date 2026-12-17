@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,15 +21,20 @@ const (
 )
 
 type formField struct {
-	param      store.Param
-	input      lineInput
-	selected   string
-	enabled    bool
-	pickerOpen bool
-	fileDirty  bool
-	fileCursor int
-	fileOffset int
-	fileMatch  []fileEntry
+	param       store.Param
+	input       lineInput
+	selected    string
+	enabled     bool
+	pickerOpen  bool
+	fileDirty   bool
+	fileCursor  int
+	fileOffset  int
+	fileMatch   []fileEntry
+	comboOpen   bool
+	comboEdited bool
+	comboCursor int
+	comboOffset int
+	comboMatch  []string
 }
 
 type formModel struct {
@@ -72,8 +78,13 @@ func newFormModel(cmd store.Command, fileRoot string, loader fileLoader) formMod
 		loadFiles: loader,
 	}
 
-	if len(m.fields) > 0 && m.fields[0].param.Type == store.ParamTypeFile && m.fields[0].enabled {
-		m.openFilePicker(0)
+	if len(m.fields) > 0 && m.fields[0].enabled {
+		switch m.fields[0].param.Type {
+		case store.ParamTypeFile:
+			m.openFilePicker(0)
+		case store.ParamTypeCombobox:
+			m.openComboboxPicker(0, false)
+		}
 	}
 
 	return m
@@ -137,6 +148,48 @@ func (m *formModel) closeFilePicker(idx int, commitIfDirty bool) {
 	f.fileDirty = false
 }
 
+func (m *formModel) openComboboxPicker(idx int, edited bool) {
+	if idx < 0 || idx >= len(m.fields) {
+		return
+	}
+	f := &m.fields[idx]
+	if f.param.Type != store.ParamTypeCombobox || !f.enabled || len(f.param.Options) == 0 {
+		return
+	}
+	f.comboOpen = true
+	f.comboEdited = edited
+	f.comboCursor = -1
+	f.comboOffset = 0
+	m.refilterComboboxField(f)
+}
+
+func (m *formModel) refilterComboboxField(f *formField) {
+	if !f.comboEdited {
+		f.comboMatch = slices.Clone(f.param.Options)
+	} else {
+		f.comboMatch = filterComboboxOptions(f.param.Options, f.input.Value())
+	}
+	f.comboCursor = -1
+	f.comboOffset = 0
+}
+
+func (m *formModel) closeComboboxPicker(idx int, commitIfSelected bool) {
+	if idx < 0 || idx >= len(m.fields) {
+		return
+	}
+	f := &m.fields[idx]
+	if !f.comboOpen {
+		return
+	}
+	if commitIfSelected && f.comboCursor >= 0 && f.comboCursor < len(f.comboMatch) {
+		f.input.SetValue(f.comboMatch[f.comboCursor])
+	}
+	f.comboOpen = false
+	f.comboEdited = false
+	f.comboCursor = -1
+	f.comboOffset = 0
+}
+
 // FocusedKey returns the key of the currently focused parameter (or "" if none).
 func (m formModel) FocusedKey() string {
 	if m.cursor < 0 || m.cursor >= len(m.fields) {
@@ -160,6 +213,12 @@ func (m formModel) BuildInput() template.Input {
 			// Boolean params carry no string value.
 		case store.ParamTypeSelect:
 			values[f.param.Key] = f.selected
+		case store.ParamTypeCombobox:
+			if i == m.cursor && f.comboOpen && f.enabled && f.comboCursor >= 0 && f.comboCursor < len(f.comboMatch) {
+				values[f.param.Key] = f.comboMatch[f.comboCursor]
+			} else {
+				values[f.param.Key] = f.input.Value()
+			}
 		case store.ParamTypeFile:
 			if i == m.cursor && f.pickerOpen && f.enabled && len(f.fileMatch) > 0 && f.fileCursor >= 0 && f.fileCursor < len(f.fileMatch) {
 				values[f.param.Key] = f.fileMatch[f.fileCursor].Path
@@ -216,6 +275,7 @@ func (m *formModel) Update(msg tea.Msg, termHeight int) formAction {
 
 		case "esc":
 			m.closeFilePicker(m.cursor, false)
+			m.closeComboboxPicker(m.cursor, false)
 			return formActionBack
 
 		case "tab":
@@ -232,12 +292,26 @@ func (m *formModel) Update(msg tea.Msg, termHeight int) formAction {
 			return m.updateFilePickerKey(kp, termHeight)
 		}
 
+		// Combobox picker active mode: typing fuzzy-filters presets, down steps into matches,
+		// enter submits typed value when unselected or commits highlighted preset when selected.
+		if f.param.Type == store.ParamTypeCombobox && f.comboOpen && f.enabled {
+			return m.updateComboboxPickerKey(kp, termHeight)
+		}
+
 		switch kp.String() {
 		case "up", "ctrl+p":
 			m.moveField(-1, termHeight)
 			return formActionNone
 
 		case "down", "ctrl+n":
+			if len(m.fields) == 1 && f.param.Type == store.ParamTypeCombobox && f.enabled && len(f.param.Options) > 0 {
+				m.openComboboxPicker(m.cursor, false)
+				if len(f.comboMatch) > 0 {
+					f.comboCursor = 0
+					m.clampComboOffset(f, termHeight)
+				}
+				return formActionNone
+			}
 			m.moveField(1, termHeight)
 			return formActionNone
 
@@ -310,6 +384,104 @@ func (m *formModel) updateFilePickerKey(kp tea.KeyPressMsg, termHeight int) form
 	return formActionNone
 }
 
+func (m *formModel) updateComboboxPickerKey(kp tea.KeyPressMsg, termHeight int) formAction {
+	f := &m.fields[m.cursor]
+	m.missingKey = ""
+
+	switch kp.String() {
+	case "down", "ctrl+n":
+		if len(f.comboMatch) == 0 {
+			m.moveField(1, termHeight)
+			return formActionNone
+		}
+		if f.comboCursor < 0 {
+			f.comboCursor = 0
+		} else {
+			f.comboCursor = (f.comboCursor + 1) % len(f.comboMatch)
+		}
+		m.clampComboOffset(f, termHeight)
+		return formActionNone
+
+	case "up", "ctrl+p":
+		if f.comboCursor < 0 {
+			if len(m.fields) > 1 {
+				m.moveField(-1, termHeight)
+			} else if len(f.comboMatch) > 0 {
+				f.comboCursor = len(f.comboMatch) - 1
+				m.clampComboOffset(f, termHeight)
+			}
+			return formActionNone
+		}
+		if f.comboCursor == 0 {
+			f.comboCursor = -1
+			f.comboOffset = 0
+			return formActionNone
+		}
+		f.comboCursor--
+		m.clampComboOffset(f, termHeight)
+		return formActionNone
+
+	case "pgdown":
+		if len(f.comboMatch) == 0 {
+			return formActionNone
+		}
+		if f.comboCursor < 0 {
+			f.comboCursor = 0
+			m.clampComboOffset(f, termHeight)
+		} else {
+			m.pageComboCursor(f, m.pickerVisibleRows(termHeight), termHeight)
+		}
+		return formActionNone
+
+	case "pgup":
+		if f.comboCursor < 0 || len(f.comboMatch) == 0 {
+			return formActionNone
+		}
+		m.pageComboCursor(f, -m.pickerVisibleRows(termHeight), termHeight)
+		return formActionNone
+
+	case "enter":
+		if f.comboCursor >= 0 && f.comboCursor < len(f.comboMatch) {
+			f.input.SetValue(f.comboMatch[f.comboCursor])
+			f.comboOpen = false
+			f.comboEdited = false
+			f.comboCursor = -1
+			f.comboOffset = 0
+			if m.cursor < len(m.fields)-1 {
+				m.moveField(1, termHeight)
+			}
+			return formActionNone
+		}
+		return m.trySubmit(termHeight)
+
+	case "space", "ctrl+t":
+		if f.param.Optional {
+			f.enabled = !f.enabled
+			if !f.enabled {
+				f.comboOpen = false
+				f.comboEdited = false
+				f.comboCursor = -1
+				f.comboOffset = 0
+			}
+			return formActionNone
+		}
+		if kp.String() == "ctrl+t" {
+			return formActionNone
+		}
+	}
+
+	allowSpace := !f.param.Optional
+	if handled, changed := f.input.HandleMsg(kp, allowSpace, true); handled {
+		if changed {
+			f.comboEdited = true
+			m.refilterComboboxField(f)
+		} else {
+			f.comboCursor = -1
+		}
+	}
+	return formActionNone
+}
+
 func (m *formModel) updateFieldKey(kp tea.KeyPressMsg, termHeight int) formAction {
 	f := &m.fields[m.cursor]
 	keyStr := kp.String()
@@ -341,38 +513,38 @@ func (m *formModel) updateFieldKey(kp tea.KeyPressMsg, termHeight int) formActio
 
 	case store.ParamTypeCombobox:
 		switch keyStr {
-		case "ctrl+t":
+		case "space", "ctrl+t":
 			if f.param.Optional {
 				f.enabled = !f.enabled
-				m.missingKey = ""
-			}
-			return formActionNone
-		case "space":
-			if f.param.Optional {
-				f.enabled = !f.enabled
+				if f.enabled {
+					m.openComboboxPicker(m.cursor, false)
+				} else {
+					f.comboOpen = false
+					f.comboEdited = false
+					f.comboCursor = -1
+					f.comboOffset = 0
+				}
 				m.missingKey = ""
 				return formActionNone
 			}
-		case "left":
-			m.cycleCombobox(f, -1)
-			m.missingKey = ""
-			return formActionNone
-		case "right":
-			m.cycleCombobox(f, 1)
-			m.missingKey = ""
-			return formActionNone
+			if keyStr == "ctrl+t" {
+				return formActionNone
+			}
 		}
 
 		if f.param.Optional && !f.enabled {
 			if hasPrintableNonSpaceText(kp) {
 				f.enabled = true
-				f.input.HandleMsg(kp, false, false)
+				f.input.HandleMsg(kp, false, true)
+				m.openComboboxPicker(m.cursor, true)
 				m.missingKey = ""
 			}
 			return formActionNone
 		}
 
-		if _, changed := f.input.HandleMsg(kp, !f.param.Optional, false); changed {
+		// Combobox picker was closed after committing a choice; editing re-opens it.
+		if handled, changed := f.input.HandleMsg(kp, !f.param.Optional, true); handled && changed {
+			m.openComboboxPicker(m.cursor, true)
 			m.missingKey = ""
 		}
 		return formActionNone
@@ -465,6 +637,14 @@ func (m *formModel) updateFieldPaste(msg tea.Msg) formAction {
 				}
 				f.fileDirty = true
 			}
+			if f.param.Type == store.ParamTypeCombobox {
+				if !f.comboOpen {
+					m.openComboboxPicker(m.cursor, true)
+				} else {
+					f.comboEdited = true
+					m.refilterComboboxField(f)
+				}
+			}
 		}
 	}
 	return formActionNone
@@ -498,12 +678,21 @@ func (m *formModel) focusField(idx int, termHeight int) {
 	if idx < 0 || idx >= len(m.fields) {
 		return
 	}
-	if idx != m.cursor {
+	moved := idx != m.cursor
+	if moved {
 		m.closeFilePicker(m.cursor, true)
+		m.closeComboboxPicker(m.cursor, true)
 		m.cursor = idx
 	}
-	if m.fields[m.cursor].param.Type == store.ParamTypeFile && m.fields[m.cursor].enabled {
-		m.openFilePicker(m.cursor)
+	if m.fields[m.cursor].enabled {
+		switch m.fields[m.cursor].param.Type {
+		case store.ParamTypeFile:
+			m.openFilePicker(m.cursor)
+		case store.ParamTypeCombobox:
+			if moved {
+				m.openComboboxPicker(m.cursor, false)
+			}
+		}
 	}
 	m.clampOffset(termHeight)
 }
@@ -526,32 +715,43 @@ func (m *formModel) cycleSelect(f *formField, delta int) {
 	f.selected = f.param.Options[(idx+delta%n+n)%n]
 }
 
-func (m *formModel) cycleCombobox(f *formField, delta int) {
-	n := len(f.param.Options)
+func (m *formModel) pageComboCursor(f *formField, delta int, termHeight int) {
+	n := len(f.comboMatch)
 	if n == 0 {
+		f.comboCursor = -1
+		f.comboOffset = 0
 		return
 	}
-	if f.param.Optional && !f.enabled {
-		f.enabled = true
+	f.comboCursor += delta
+	if f.comboCursor < 0 {
+		f.comboCursor = 0
 	}
-	cur := f.input.Value()
-	idx := -1
-	for i, opt := range f.param.Options {
-		if opt == cur {
-			idx = i
-			break
+	if f.comboCursor >= n {
+		f.comboCursor = n - 1
+	}
+	m.clampComboOffset(f, termHeight)
+}
+
+func (m formModel) clampComboOffset(f *formField, termHeight int) {
+	vis := m.pickerVisibleRows(termHeight)
+	if f.comboCursor >= 0 {
+		if f.comboCursor < f.comboOffset {
+			f.comboOffset = f.comboCursor
+		}
+		if f.comboCursor >= f.comboOffset+vis {
+			f.comboOffset = f.comboCursor - vis + 1
 		}
 	}
-	var next int
-	switch {
-	case idx >= 0:
-		next = (idx + delta%n + n) % n
-	case delta > 0:
-		next = 0
-	default:
-		next = n - 1
+	maxOff := len(f.comboMatch) - vis
+	if maxOff < 0 {
+		maxOff = 0
 	}
-	f.input.SetValue(f.param.Options[next])
+	if f.comboOffset > maxOff {
+		f.comboOffset = maxOff
+	}
+	if f.comboOffset < 0 {
+		f.comboOffset = 0
+	}
 }
 
 func (m *formModel) moveFileCursor(f *formField, delta int, termHeight int) {
@@ -705,6 +905,9 @@ func (m formModel) View(s Styles, inner int, termHeight int) string {
 		if focused && f.param.Type == store.ParamTypeFile && f.pickerOpen && f.enabled {
 			rows = append(rows, m.renderFilePickerRows(f, s, inner, termHeight)...)
 		}
+		if focused && f.param.Type == store.ParamTypeCombobox && f.comboOpen && f.enabled && len(f.param.Options) > 0 {
+			rows = append(rows, m.renderComboboxPickerRows(f, s, inner, termHeight)...)
+		}
 	}
 
 	help := renderHelp(s, m.helpPairs(), inner)
@@ -745,15 +948,34 @@ func (m formModel) helpPairs() [][2]string {
 		return pairs
 	}
 
+	if f.param.Type == store.ParamTypeCombobox && f.comboOpen && f.enabled {
+		var pairs [][2]string
+		if len(f.comboMatch) > 0 {
+			pairs = append(pairs, [2]string{"↑↓", "preset"})
+			if len(m.fields) > 1 {
+				pairs = append(pairs, [2]string{"tab", "field"})
+			}
+		} else if len(m.fields) > 1 {
+			pairs = append(pairs, [2]string{"↑↓", "field"})
+		}
+		if f.param.Optional {
+			pairs = append(pairs, [2]string{"space", "exclude"})
+		}
+		if f.comboCursor >= 0 {
+			pairs = append(pairs, [2]string{"↵", "select"})
+		} else {
+			pairs = append(pairs, [2]string{"↵", submitLabel})
+		}
+		pairs = append(pairs, [2]string{"esc", "back"})
+		return pairs
+	}
+
 	var pairs [][2]string
 	if len(m.fields) > 1 {
 		pairs = append(pairs, [2]string{"↑↓", "field"})
 	}
-	switch f.param.Type {
-	case store.ParamTypeSelect:
+	if f.param.Type == store.ParamTypeSelect {
 		pairs = append(pairs, [2]string{"←→", "option"})
-	case store.ParamTypeCombobox:
-		pairs = append(pairs, [2]string{"←→", "preset"})
 	}
 	if f.param.IsToggleable() {
 		label := "exclude"
@@ -777,7 +999,7 @@ func (m formModel) renderControl(f formField, focused bool, showRequired bool, s
 	case store.ParamTypeSelect:
 		return renderSelectControl(f, s, maxWidth)
 	case store.ParamTypeCombobox:
-		return renderComboboxControl(f, showRequired, s, maxWidth)
+		return renderTextControl(f, showRequired, s, maxWidth)
 	case store.ParamTypeFile:
 		return renderTextControl(f, showRequired, s, maxWidth)
 	default:
@@ -939,104 +1161,43 @@ func selectWindowWidth(widths []int, n, start, end int) int {
 	return w
 }
 
-func renderComboboxControl(f formField, showRequired bool, s Styles, maxWidth int) string {
-	val := f.input.Value()
-	hintsPlain := ""
-	if len(f.param.Options) > 0 {
-		hintsPlain = "(" + strings.Join(f.param.Options, " · ") + ")"
+func (m formModel) renderComboboxPickerRows(f formField, s Styles, inner int, termHeight int) []string {
+	if len(f.comboMatch) == 0 {
+		msg := "No matching presets (↵ to use custom value)"
+		return []string{"      " + s.Dim.Render(truncatePlain(msg, max(inner-6, 1)))}
 	}
 
-	if f.param.Optional && !f.enabled {
-		if val == "" {
-			return s.Dim.Render(truncatePlain("off", maxWidth))
+	vis := m.pickerVisibleRows(termHeight)
+	offset := f.comboOffset
+	if f.comboCursor >= 0 {
+		if f.comboCursor < offset {
+			offset = f.comboCursor
 		}
-		return s.Dim.Strikethrough(true).Render(truncatePlain(val, maxWidth))
-	}
-
-	if showRequired && val == "" && maxWidth >= 10 {
-		return s.GreenBold.Render("▏") + " " + s.Cream.Render("required")
-	}
-
-	// Reserve space for hints if possible, while keeping a sensible minimum for typing.
-	valBudget := maxWidth
-	if hintsPlain != "" {
-		hintNeed := 3 + lipgloss.Width(hintsPlain)
-		if maxWidth-hintNeed >= max(lipgloss.Width(val)+1, 8) {
-			valBudget = maxWidth - hintNeed
+		if f.comboCursor >= offset+vis {
+			offset = f.comboCursor - vis + 1
 		}
 	}
-	valStyled := f.input.RenderFocused(s, valBudget)
-	valW := lipgloss.Width(valStyled)
-
-	if len(f.param.Options) == 0 {
-		return valStyled
+	end := offset + vis
+	if end > len(f.comboMatch) {
+		end = len(f.comboMatch)
 	}
 
-	hintBudget := maxWidth - valW - 3 // 3 spaces gap between value and hints
-	if hintBudget < 4 {
-		return valStyled
-	}
-
-	hintsStyled := renderComboboxHints(f.param.Options, val, s, hintBudget)
-	if hintsStyled == "" {
-		return valStyled
-	}
-
-	return valStyled + "   " + hintsStyled
-}
-
-func renderComboboxHints(options []string, current string, s Styles, maxWidth int) string {
-	// Fast path: full hints list fits within maxWidth.
-	fullPlain := "(" + strings.Join(options, " · ") + ")"
-	if lipgloss.Width(fullPlain) <= maxWidth {
-		parts := make([]string, len(options))
-		for i, opt := range options {
-			if opt == current {
-				parts[i] = s.Text.Render(opt)
-			} else {
-				parts[i] = s.Dim.Render(opt)
-			}
+	curVal := f.input.Value()
+	optMax := max(inner-6, 1)
+	rows := make([]string, 0, end-offset)
+	for i := offset; i < end; i++ {
+		opt := f.comboMatch[i]
+		optText := truncatePlain(string(sanitizeSingleLine(opt)), optMax)
+		switch {
+		case i == f.comboCursor:
+			rows = append(rows, "    "+s.GreenBold.Render("❯ "+optText))
+		case f.comboCursor < 0 && opt == curVal:
+			rows = append(rows, "      "+s.Text.Render(optText))
+		default:
+			rows = append(rows, "      "+s.Muted.Render(optText))
 		}
-		return s.Dim.Render("(") + strings.Join(parts, s.Dim.Render(" · ")) + s.Dim.Render(")")
 	}
-
-	// Narrow fallback: include as many options as fit within "(...…)".
-	innerBudget := maxWidth - 2 // "(" and ")"
-	if innerBudget < 2 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(s.Dim.Render("("))
-	used := 0
-	for i, opt := range options {
-		sep := ""
-		sepW := 0
-		if i > 0 {
-			sep = " · "
-			sepW = 3
-		}
-		ow := lipgloss.Width(opt)
-		if used+sepW+ow+1 > innerBudget {
-			if used == 0 {
-				b.WriteString(s.Dim.Render(truncatePlain(opt, innerBudget)))
-			} else {
-				b.WriteString(s.Dim.Render("…"))
-			}
-			break
-		}
-		if sep != "" {
-			b.WriteString(s.Dim.Render(sep))
-			used += sepW
-		}
-		if opt == current {
-			b.WriteString(s.Text.Render(opt))
-		} else {
-			b.WriteString(s.Dim.Render(opt))
-		}
-		used += ow
-	}
-	b.WriteString(s.Dim.Render(")"))
-	return b.String()
+	return rows
 }
 
 func (m formModel) renderFilePickerRows(f formField, s Styles, inner int, termHeight int) []string {
