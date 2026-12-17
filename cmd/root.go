@@ -2,12 +2,18 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/tortoise10h/avo/internal/config"
+	"github.com/tortoise10h/avo/internal/runner"
 	"github.com/tortoise10h/avo/internal/store"
+	"github.com/tortoise10h/avo/internal/template"
 	"github.com/tortoise10h/avo/internal/ui"
 )
 
@@ -15,24 +21,35 @@ import (
 var Version = "dev"
 
 type tuiRunner func(commands []store.Command) (ui.Result, error)
+type cmdRunner func(ctx context.Context, command string, opts runner.Options) error
 
 func defaultTUIRunner(commands []store.Command) (ui.Result, error) {
 	return ui.Run(commands)
 }
 
-// NewRootCmd builds the root avo Cobra command.
-func NewRootCmd() *cobra.Command {
-	return newRootCmd(defaultTUIRunner)
+func defaultCmdRunner(ctx context.Context, command string, opts runner.Options) error {
+	return runner.Run(ctx, command, opts)
 }
 
-func newRootCmd(runTUI tuiRunner) *cobra.Command {
+// NewRootCmd builds the root avo Cobra command.
+func NewRootCmd() *cobra.Command {
+	return newRootCmd(defaultTUIRunner, defaultCmdRunner)
+}
+
+func newRootCmd(runTUI tuiRunner, runCmd cmdRunner) *cobra.Command {
 	root := &cobra.Command{
-		Use:          "avo",
-		Short:        "Inline interactive parameterized command runner",
-		Version:      Version,
-		Args:         cobra.NoArgs,
-		SilenceUsage: true,
+		Use:           "avo",
+		Short:         "Inline interactive parameterized command runner",
+		Version:       Version,
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			settings, err := config.LoadSettings()
+			if err != nil {
+				return err
+			}
+
 			s, err := store.NewDefault()
 			if err != nil {
 				return err
@@ -42,6 +59,8 @@ func newRootCmd(runTUI tuiRunner) *cobra.Command {
 				return err
 			}
 
+			// Run the inline Bubble Tea TUI to completion so terminal raw mode is
+			// fully torn down and cooked mode restored BEFORE spawning any child process.
 			res, err := runTUI(cmds)
 			if err != nil {
 				return err
@@ -50,12 +69,21 @@ func newRootCmd(runTUI tuiRunner) *cobra.Command {
 				return nil
 			}
 
-			if res.RenderedCommand != "" {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", res.RenderedCommand)
-				return err
+			finalCommand := res.RenderedCommand
+			if finalCommand == "" {
+				rendered, err := template.RenderStrict(*res.Selected, template.NewInput(*res.Selected))
+				if err != nil {
+					return err
+				}
+				finalCommand = rendered.Command
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", res.Selected.Name, res.Selected.Template)
-			return err
+
+			writeCommandEcho(cmd.ErrOrStderr(), finalCommand)
+
+			return runCmd(cmd.Context(), finalCommand, runner.Options{
+				Shell:       settings.Shell,
+				Interactive: settings.IsInteractive(),
+			})
 		},
 	}
 
@@ -76,17 +104,42 @@ func newRootCmd(runTUI tuiRunner) *cobra.Command {
 
 // Execute runs the avo CLI with the provided arguments and returns a process exit code.
 func Execute(args []string, stdout, stderr io.Writer) int {
-	return executeWithRunner(args, stdout, stderr, defaultTUIRunner)
+	return executeWithDeps(args, stdout, stderr, defaultTUIRunner, defaultCmdRunner)
 }
 
-func executeWithRunner(args []string, stdout, stderr io.Writer, runTUI tuiRunner) int {
-	root := newRootCmd(runTUI)
+func executeWithDeps(args []string, stdout, stderr io.Writer, runTUI tuiRunner, runCmd cmdRunner) int {
+	root := newRootCmd(runTUI, runCmd)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 
 	if err := root.Execute(); err != nil {
+		var exitErr *runner.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.Code
+		}
+		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+func writeCommandEcho(w io.Writer, command string) {
+	if isTerminalWriter(w) && os.Getenv("NO_COLOR") == "" {
+		_, _ = fmt.Fprintln(w, ui.FormatCommandEcho(command))
+		return
+	}
+	_, _ = fmt.Fprintf(w, "$ %s\n", command)
+}
+
+func isTerminalWriter(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
 }

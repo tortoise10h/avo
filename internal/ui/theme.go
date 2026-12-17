@@ -104,3 +104,10 @@ func DefaultStyles() Styles {
 			Padding(0, 1),
 	}
 }
+
+// FormatCommandEcho styles the single-line command echo printed to stderr
+// before command execution using quiet Avocado tones (dim "$ " + muted text).
+func FormatCommandEcho(command string) string {
+	s := DefaultStyles()
+	return s.Dim.Render("$ ") + s.Muted.Render(command)
+}

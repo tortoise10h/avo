@@ -71,7 +71,7 @@ Deliver the core "10-second pitch" experience: run =avo=, search, fill typed for
 - [X] Build real-time live command preview bar that updates on every keystroke or toggle.
 - [X] Build confirmation step displaying the final rendered command before running (configurable per command).
 - [ ] Add quick "append / pipe" field in the confirmation step so users can tack on one-off suffixes (e.g. =| jq .=, =--dry-run=) without modifying the saved template.
-- [ ] Implement command execution runner:
+- [X] Implement command execution runner:
   - Cleanly exit Bubble Tea and restore terminal state before spawning child process.
   - Wire =os.Stdin=, =os.Stdout=, =os.Stderr= directly for full interactive command support (=ssh=, =docker -it=, etc.).
   - Support user's configured shell (=fish=, =zsh=, =bash=) with configurable interactive flag (=-i=) for shell aliases/functions while letting users opt out if shell startup is slow.
