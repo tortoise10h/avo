@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/tortoise10h/avo/internal/store"
+	"github.com/tortoise10h/avo/internal/template"
 )
 
 // Screen identifies the currently active view inside the inline avo TUI.
@@ -14,34 +15,43 @@ type Screen int
 const (
 	// ScreenSearch is the fuzzy command search and preview screen.
 	ScreenSearch Screen = iota
+	// ScreenForm is the dynamic typed parameter form and live preview screen.
+	ScreenForm
 )
 
 // Result holds the final outcome of an inline avo TUI session.
 type Result struct {
-	Selected  *store.Command
-	Cancelled bool
+	Selected        *store.Command
+	Input           template.Input
+	RenderedCommand string
+	Cancelled       bool
 }
 
 // Model is the root inline Bubble Tea model for avo.
 // AltScreen is intentionally never enabled so the UI renders inline below the prompt.
 type Model struct {
-	styles   Styles
-	width    int
-	height   int
-	screen   Screen
-	search   searchModel
-	result   Result
-	quitting bool
+	styles    Styles
+	width     int
+	height    int
+	screen    Screen
+	search    searchModel
+	form      formModel
+	fileRoot  string
+	loadFiles fileLoader
+	result    Result
+	quitting  bool
 }
 
 // NewModel constructs an inline avo Model initialized on the fuzzy search screen
 // with the default Avocado palette styles.
 func NewModel(commands []store.Command) Model {
 	return Model{
-		styles: DefaultStyles(),
-		width:  defaultOuterWidth,
-		screen: ScreenSearch,
-		search: newSearchModel(commands),
+		styles:    DefaultStyles(),
+		width:     defaultOuterWidth,
+		screen:    ScreenSearch,
+		search:    newSearchModel(commands),
+		fileRoot:  ".",
+		loadFiles: defaultFileLoader,
 	}
 }
 
@@ -92,6 +102,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.height = msg.Height
 		}
 		m.search.clampOffset(m.height)
+		if m.screen == ScreenForm {
+			m.form.clampOffset(m.height)
+		}
 		return m, nil
 	}
 
@@ -104,8 +117,43 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if selected != nil {
+			if len(selected.Params) == 0 {
+				in := template.NewInput(*selected)
+				rendered := template.Render(*selected, in)
+				m.quitting = true
+				m.result = Result{
+					Selected:        selected,
+					Input:           in,
+					RenderedCommand: rendered.Command,
+				}
+				return m, tea.Quit
+			}
+			m.form = newFormModel(*selected, m.fileRoot, m.loadFiles)
+			m.form.clampOffset(m.height)
+			m.screen = ScreenForm
+			return m, nil
+		}
+
+	case ScreenForm:
+		switch m.form.Update(msg, m.height) {
+		case formActionQuit:
 			m.quitting = true
-			m.result = Result{Selected: selected}
+			m.result = Result{Cancelled: true}
+			return m, tea.Quit
+
+		case formActionBack:
+			m.screen = ScreenSearch
+			return m, nil
+
+		case formActionSubmit:
+			in, rendered := m.form.RenderResult()
+			cmdCopy := m.form.cmd
+			m.quitting = true
+			m.result = Result{
+				Selected:        &cmdCopy,
+				Input:           in,
+				RenderedCommand: rendered.Command,
+			}
 			return m, tea.Quit
 		}
 	}
@@ -126,6 +174,8 @@ func (m Model) View() tea.View {
 	switch m.screen {
 	case ScreenSearch:
 		body = m.search.View(m.styles, inner, m.height)
+	case ScreenForm:
+		body = m.form.View(m.styles, inner, m.height)
 	}
 
 	box := m.styles.Frame.Width(outer).Render(body)

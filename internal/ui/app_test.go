@@ -168,7 +168,7 @@ func TestHighlightTemplateSinglePassPreview(t *testing.T) {
 func TestSearchInteractiveFlowSelectAndCancel(t *testing.T) {
 	cmds := sampleTestCommands()
 
-	t.Run("type query filter and select with enter", func(t *testing.T) {
+	t.Run("type query filter and open form on enter", func(t *testing.T) {
 		var tm tea.Model = NewModel(cmds)
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 
@@ -187,14 +187,51 @@ func TestSearchInteractiveFlowSelectAndCancel(t *testing.T) {
 			t.Fatalf("expected filtered ffmpeg-compress view, got:\n%s", plain)
 		}
 
+		// Parameterized command transitions from ScreenSearch to ScreenForm.
 		tm, cmd := tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if cmd == nil {
-			t.Fatal("expected tea.Quit command on Enter")
+		if cmd != nil {
+			t.Fatal("Enter on parameterized command should open ScreenForm, not quit")
 		}
 		m = tm.(Model)
+		if m.Screen() != ScreenForm {
+			t.Fatalf("Screen() = %v, want ScreenForm", m.Screen())
+		}
+		formPlain := stripANSI(m.View().Content)
+		if !strings.Contains(formPlain, "avo / ffmpeg-compress") {
+			t.Fatalf("expected form header for ffmpeg-compress, got:\n%s", formPlain)
+		}
+
+		// Pressing esc returns to ScreenSearch with prior query preserved.
+		tm, cmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		if cmd != nil {
+			t.Fatal("Esc on ScreenForm should return to ScreenSearch, not quit")
+		}
+		m = tm.(Model)
+		if m.Screen() != ScreenSearch || m.Query() != "media" {
+			t.Fatalf("after esc Screen()=%v Query()=%q, want ScreenSearch & \"media\"", m.Screen(), m.Query())
+		}
+	})
+
+	t.Run("zero-param command completes immediately on enter", func(t *testing.T) {
+		plainCmd := store.Command{
+			ID:       "git-fetch",
+			Name:     "git-fetch",
+			Template: "git fetch --all -p",
+		}
+		var tm tea.Model = NewModel([]store.Command{plainCmd})
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+		tm, cmd := tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("expected tea.Quit command on Enter for zero-param command")
+		}
+		m := tm.(Model)
 		res := m.Result()
-		if res.Cancelled || res.Selected == nil || res.Selected.ID != "ffmpeg-compress" {
-			t.Fatalf("Result() = %+v, want Selected=ffmpeg-compress", res)
+		if res.Cancelled || res.Selected == nil || res.Selected.ID != "git-fetch" {
+			t.Fatalf("Result() = %+v, want Selected=git-fetch", res)
+		}
+		if res.RenderedCommand != "git fetch --all -p" {
+			t.Fatalf("RenderedCommand = %q, want %q", res.RenderedCommand, "git fetch --all -p")
 		}
 		if m.View().Content != "" {
 			t.Fatalf("expected empty final view on quit for clean inline teardown, got %q", m.View().Content)

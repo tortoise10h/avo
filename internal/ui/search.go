@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -21,12 +20,11 @@ const (
 )
 
 type searchModel struct {
-	commands    []store.Command
-	matches     []SearchMatch
-	query       []rune
-	queryCursor int
-	cursor      int
-	offset      int
+	commands []store.Command
+	matches  []SearchMatch
+	input    lineInput
+	cursor   int
+	offset   int
 }
 
 func newSearchModel(commands []store.Command) searchModel {
@@ -39,7 +37,7 @@ func newSearchModel(commands []store.Command) searchModel {
 }
 
 func (m searchModel) Query() string {
-	return string(m.query)
+	return m.input.Value()
 }
 
 func (m searchModel) MatchCount() int {
@@ -58,15 +56,8 @@ func (m searchModel) Selected() (store.Command, bool) {
 }
 
 func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Command, quit bool) {
-	switch msg := msg.(type) {
-	case tea.PasteMsg:
-		if sanitized := sanitizeSingleLine(msg.Content); len(sanitized) > 0 {
-			m.insertRunes(sanitized)
-		}
-		return nil, false
-
-	case tea.KeyPressMsg:
-		switch msg.String() {
+	if kp, ok := msg.(tea.KeyPressMsg); ok {
+		switch kp.String() {
 		case "ctrl+c", "esc":
 			return nil, true
 
@@ -91,95 +82,18 @@ func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Comma
 		case "pgdown":
 			m.pageCursor(m.visibleRows(termHeight), termHeight)
 			return nil, false
-
-		case "left":
-			if m.queryCursor > 0 {
-				m.queryCursor--
-			}
-			return nil, false
-
-		case "right":
-			if m.queryCursor < len(m.query) {
-				m.queryCursor++
-			}
-			return nil, false
-
-		case "home", "ctrl+a":
-			m.queryCursor = 0
-			return nil, false
-
-		case "end", "ctrl+e":
-			m.queryCursor = len(m.query)
-			return nil, false
-
-		case "backspace":
-			if m.queryCursor > 0 {
-				m.query = slices.Delete(m.query, m.queryCursor-1, m.queryCursor)
-				m.queryCursor--
-				m.refilter()
-			}
-			return nil, false
-
-		case "delete":
-			if m.queryCursor < len(m.query) {
-				m.query = slices.Delete(m.query, m.queryCursor, m.queryCursor+1)
-				m.refilter()
-			}
-			return nil, false
-
-		case "ctrl+u":
-			if m.queryCursor > 0 {
-				m.query = slices.Delete(m.query, 0, m.queryCursor)
-				m.queryCursor = 0
-				m.refilter()
-			}
-			return nil, false
-
-		case "ctrl+w":
-			m.deletePrevWord()
-			return nil, false
-
-		case "space":
-			m.insertRunes([]rune{' '})
-			return nil, false
 		}
+	}
 
-		key := msg.Key()
-		if key.Text != "" && key.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModSuper|tea.ModMeta) == 0 {
-			if sanitized := sanitizeSingleLine(key.Text); len(sanitized) > 0 {
-				m.insertRunes(sanitized)
-			}
-		}
+	if _, changed := m.input.HandleMsg(msg, true, true); changed {
+		m.refilter()
 	}
 
 	return nil, false
 }
 
-func (m *searchModel) insertRunes(rs []rune) {
-	m.query = slices.Insert(m.query, m.queryCursor, rs...)
-	m.queryCursor += len(rs)
-	m.refilter()
-}
-
-func (m *searchModel) deletePrevWord() {
-	if m.queryCursor == 0 {
-		return
-	}
-	end := m.queryCursor
-	start := end
-	for start > 0 && unicode.IsSpace(m.query[start-1]) {
-		start--
-	}
-	for start > 0 && !unicode.IsSpace(m.query[start-1]) {
-		start--
-	}
-	m.query = slices.Delete(m.query, start, end)
-	m.queryCursor = start
-	m.refilter()
-}
-
 func (m *searchModel) refilter() {
-	m.matches = FilterCommands(m.commands, string(m.query))
+	m.matches = FilterCommands(m.commands, m.input.Value())
 	m.cursor = 0
 	m.offset = 0
 }
@@ -267,11 +181,10 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 	}
 
 	var inputStyled string
-	if len(m.query) == 0 {
+	if m.input.Len() == 0 {
 		inputStyled = s.Dim.Render(truncatePlain(searchPlaceholder, maxInputW))
 	} else {
-		before, after := windowQuery(m.query, m.queryCursor, maxInputW)
-		inputStyled = s.Bright.Render(before) + s.GreenBold.Render("▏") + s.Bright.Render(after)
+		inputStyled = m.input.RenderFocused(s, maxInputW)
 	}
 
 	header := joinLR(prefixStyled+inputStyled, s.Dim.Render(counterText), inner)
@@ -286,7 +199,7 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 		sections = append(sections, "  "+s.Dim.Render(truncatePlain("No saved commands yet.", max(inner-2, 1))))
 
 	case len(m.matches) == 0:
-		msg := fmt.Sprintf("No commands matching %q", string(m.query))
+		msg := fmt.Sprintf("No commands matching %q", m.input.Value())
 		sections = append(sections, "  "+s.Dim.Render(truncatePlain(msg, max(inner-2, 1))))
 
 	default:
@@ -345,62 +258,4 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 
 	sections = append(sections, "", help)
 	return strings.Join(sections, "\n")
-}
-
-// windowQuery returns the visible before-cursor and after-cursor slices of query
-// so that displayWidth(before) + 1 (cursor) + displayWidth(after) <= maxWidth.
-func windowQuery(query []rune, cursor int, maxWidth int) (string, string) {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(query) {
-		cursor = len(query)
-	}
-	budget := maxWidth - 1 // reserve 1 cell for cursor "▏"
-	if budget <= 0 {
-		return "", ""
-	}
-
-	widths := make([]int, len(query))
-	totalW := 0
-	for i, r := range query {
-		w := lipgloss.Width(string(r))
-		widths[i] = w
-		totalW += w
-	}
-	if totalW <= budget {
-		return string(query[:cursor]), string(query[cursor:])
-	}
-
-	// Keep cursor visible: pack as many runes before cursor as fit, then fill after.
-	start := cursor
-	usedBefore := 0
-	for start > 0 && usedBefore+widths[start-1] <= budget {
-		start--
-		usedBefore += widths[start]
-	}
-
-	end := cursor
-	usedAfter := 0
-	for end < len(query) && usedBefore+usedAfter+widths[end] <= budget {
-		usedAfter += widths[end]
-		end++
-	}
-
-	return string(query[start:cursor]), string(query[cursor:end])
-}
-
-func sanitizeSingleLine(s string) []rune {
-	var out []rune
-	for _, r := range s {
-		switch {
-		case r == '\n' || r == '\r' || r == '\t':
-			out = append(out, ' ')
-		case unicode.IsControl(r):
-			continue
-		default:
-			out = append(out, r)
-		}
-	}
-	return out
 }

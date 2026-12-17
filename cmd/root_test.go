@@ -93,6 +93,25 @@ func TestExecuteNoArgsLoadsStoreAndRunsTUI(t *testing.T) {
 		}
 	})
 
+	t.Run("rendered command prints final command", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+
+		code := executeWithRunner([]string{}, &out, &errOut, func(commands []store.Command) (ui.Result, error) {
+			selected := commands[0]
+			return ui.Result{
+				Selected:        &selected,
+				RenderedCommand: "git fetch --all -p",
+			}, nil
+		})
+
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0 (stderr=%q)", code, errOut.String())
+		}
+		if got, want := out.String(), "git fetch --all -p\n"; got != want {
+			t.Fatalf("stdout = %q, want %q", got, want)
+		}
+	})
+
 	t.Run("cancelled exits quietly", func(t *testing.T) {
 		var out, errOut bytes.Buffer
 		code := executeWithRunner([]string{}, &out, &errOut, func(commands []store.Command) (ui.Result, error) {

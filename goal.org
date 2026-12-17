@@ -62,13 +62,13 @@ Deliver the core "10-second pitch" experience: run =avo=, search, fill typed for
 
 - [X] Build inline Bubble Tea application (no =WithAltScreen()=) with cohesive Lipgloss styling.
 - [X] Implement fuzzy search view over saved commands (search by name, template, description, and tags).
-- [ ] Implement dynamic typed parameter form:
+- [X] Implement dynamic typed parameter form:
   - =text= input with pre-filled default value support.
   - =select= picker for choosing from predefined options.
   - =combobox= picker allowing either predefined option selection or custom free-text input.
   - =boolean= toggle for enabling/disabling flags and optional flag groups.
   - =file= fuzzy picker for interactively selecting local file/directory paths.
-- [ ] Build real-time live command preview bar that updates on every keystroke or toggle.
+- [X] Build real-time live command preview bar that updates on every keystroke or toggle.
 - [ ] Build confirmation step displaying the final rendered command before running (configurable per command).
 - [ ] Add quick "append / pipe" field in the confirmation step so users can tack on one-off suffixes (e.g. =| jq .=, =--dry-run=) without modifying the saved template.
 - [ ] Implement command execution runner:

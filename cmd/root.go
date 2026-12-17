@@ -50,6 +50,10 @@ func newRootCmd(runTUI tuiRunner) *cobra.Command {
 				return nil
 			}
 
+			if res.RenderedCommand != "" {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\n", res.RenderedCommand)
+				return err
+			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", res.Selected.Name, res.Selected.Template)
 			return err
 		},
