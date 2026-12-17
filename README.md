@@ -1,37 +1,190 @@
 # avo
 
-An inline, minimalist terminal command runner written in Go with Charm (`bubbletea/v2`, `lipgloss/v2`).
+## Contents
 
-## Why
-Shell fuzzy history (`Ctrl+R`) is fast, but it only stores literal static commands. Re-running a long `docker run`, `kubectl`, `ffmpeg`, or `ssh` command with different ports, passwords, or files forces tedious manual cursor editing.
+- [Introduction](#introduction)
+- [Quick look](#quick-look)
+- [Features](#features)
+- [Keybindings](#keybindings)
+- [Installation](#installation)
+  - [Install with Go](#install-with-go)
+  - [Build from source](#build-from-source)
+  - [Homebrew](#homebrew)
+- [Configuration](#configuration)
+  - [Commands file](#commands-file)
+  - [Shell settings](#shell-settings)
+- [Tech stack](#tech-stack)
+- [Roadmap](#roadmap)
+- [Credits](#credits)
 
-`avo` stores reusable **parameterized command templates** in clean JSON:
+## Introduction
 
-```sh
-docker run --name {name} -e MYSQL_ROOT_PASSWORD={password} [-d] -p {dest_port}:3306 [-v {volume}] mysql:{image_tag}
+avo is an inline terminal command runner written in Go for saving, parameterizing, previewing, and running complex shell commands.
+
+Shell fuzzy history (`Ctrl+R`) has great UX when you want to re-run the exact same command — one trigger, type a few letters, hit Enter. But when you're working with long `docker run`, `kubectl`, `ffmpeg`, `ssh`, or `pg_dump` invocations day by day, you rarely want the exact same arguments twice. You need a different port, a fresh password, another namespace, or a new input file.
+
+Normally, you'd dig through shell history, hold down the arrow keys to hunt down the flag you want to change, delete the old value, and hope you didn't break a quote. Or you'd keep a messy scratchpad of commands in a notes app and copy-paste them back and forth into your terminal.
+
+That's where avo comes in. It lets you store reusable, parameterized command templates in a clean local JSON file. Run `avo` and a lightweight TUI opens right below your prompt — no fullscreen hijack. Fuzzy-search the command you want, fill in typed fields or pick local files while watching the final command assemble live, toggle optional flags on or off, confirm, and run.
+
+avo is built specifically for complex, multi-parameter commands — it doesn't try to replace shell builtins or simple daily commands like `cd` or `git status`.
+
+## Quick look
+
+*Screenshots and a short terminal demo are coming soon.*
+
+## Features
+
+- Inline TUI that renders directly under your prompt without hijacking the full terminal screen
+- Case-insensitive fuzzy search across command names, tags, descriptions, and templates (with multi-term matching)
+- Typed parameter forms: `text` inputs with defaults, `select` option lists, `combobox` presets with custom free-text fallback, `boolean` flag toggles, and an inline fuzzy `file` picker
+- Inline file picker that walks the current directory (skipping `.git`, `node_modules`, `vendor`, and similar noise) and lists explicit `/`, `~/`, and `../` paths on demand
+- Toggleable standalone flags (like `-d`) and paired optional flag+value options (like `-v {volume}` or `-vf scale={value}`) — turning one off strips both the flag and its argument cleanly without leaving stray spaces
+- Live command preview that updates on every keystroke or toggle and highlights the currently focused parameter
+- Optional per-command confirmation screen (`confirm: true`) so you can inspect the final command before it executes
+- Safe TTY handoff: completely tears down the TUI before handing off to your shell (`fish`, `zsh`, `bash`, or `sh`) via `syscall.Exec` on Unix, so interactive commands like `ssh`, `docker exec -it`, and `psql` work natively
+- Runs through your shell in interactive mode (`-i`) by default so your aliases and shell functions work, with a config toggle to opt out if your shell startup is slow
+- Strict, human- and AI-agent-friendly local JSON storage (`~/.config/avo/commands.json`) with no bespoke DSL
+
+## Keybindings
+
+Keyboard shortcuts available across avo:
+
+| Keybinding | Description |
+| --- | --- |
+| `↑` / `↓` or `Ctrl+P` / `Ctrl+N` | Move selection in search, switch form fields, or navigate file picker results |
+| `PgUp` / `PgDn` | Jump a page up or down in search results or file picker |
+| `Tab` / `Shift+Tab` | Move to the next or previous form field (also exits the open file picker) |
+| `←` / `→` | Cycle options in `select` (`h`/`l` also work) and presets in `combobox`, or move the cursor in text inputs |
+| `Space` / `Ctrl+T` | Toggle a `boolean` flag or include/exclude an optional parameter |
+| `↵` | Select a command, pick the highlighted file, submit the form, or run on the confirm screen |
+| `Ctrl+A` / `Ctrl+E` (or `Home` / `End`) | Jump to the start or end of the current input |
+| `Ctrl+W` / `Ctrl+U` | Delete the previous word, or clear to the start of the line |
+| `Esc` | Go back to the previous screen (or quit from search) |
+| `Ctrl+C` | Quit avo immediately from any screen |
+
+## Installation
+
+### Install with Go
+
+Requires [Go](https://go.dev/) 1.26 or newer.
+
+```bash
+go install github.com/tortoise10h/avo@latest
 ```
 
-Run `avo`, fuzzy-search the command, fill typed inputs while watching the command assemble live, confirm (or append a one-off `| jq`), and execute.
+Run `avo` once and it will auto-initialize an empty `~/.config/avo/commands.json` file. Add your commands there (see [Configuration](#configuration)) and run `avo` again.
 
-## Core Features
-- **Inline TUI**: renders directly under your prompt (no fullscreen hijack).
-- **Typed parameters**: `text` (with defaults), `select`, `combobox`, `boolean`, paired optional `flag+val` (e.g. `-v {volume}`), and inline `file` fuzzy picker.
-- **Live command preview**: see the final command update on every keystroke or toggle.
-- **One-off pipe/append**: tack on `| jq .` or extra flags at confirmation without changing the template.
-- **Zero-friction capture (`avo save`)**: grabs your last unexpanded command from Fish/Zsh/Bash history.
-- **Run history (`avo last [N]`)**: deduplicated recent 20 runs for instant re-run or re-edit.
-- **Agent-friendly JSON**: stored in `~/.config/avo/commands.json` so humans and coding agents can easily read or generate templates.
+### Build from source
 
-## Planned CLI
-```sh
-avo                   # inline fuzzy search -> form -> confirm -> run
-avo save              # capture last command from shell history (or: avo save "<cmd>")
-avo edit <name>       # token-based quick parameterization
-avo last [N]          # re-run latest command or pick from last N runs
+```bash
+git clone https://github.com/tortoise10h/avo.git
+cd avo
+make install
 ```
 
-## Project Docs
-- [goal.org](goal.org) — Full roadmap & milestones
-- [STYLE_GUIDE.md](STYLE_GUIDE.md) — Avocado TUI design guide & palette
-- [AGENTS.md](AGENTS.md) — Architecture, constraints & agent instructions
-- `screenshots/` — Visual reference for all 7 TUI screens (static prototype on branch `mockup/tui`)
+You can also run `make build` to compile a local `./avo` binary, or `make dev` to run directly with `go run .`.
+
+### Homebrew
+
+*A Homebrew formula isn't published yet — we'll add prebuilt binaries and a tap once the core milestones are complete.*
+
+## Configuration
+
+### Commands file
+
+avo stores your command templates in `~/.config/avo/commands.json` (respecting `$AVO_CONFIG_DIR` first, then `$XDG_CONFIG_HOME/avo`). The file uses a strict, plain JSON schema — easy to edit by hand or let an AI coding agent generate templates for you.
+
+```json
+{
+  "version": 1,
+  "commands": [
+    {
+      "id": "mysql-docker",
+      "name": "mysql-docker",
+      "description": "Spin up a local MySQL container with custom port & volume",
+      "tags": ["docker", "db"],
+      "template": "docker run --name {name} -e MYSQL_ROOT_PASSWORD={password} {detached} -p {dest_port}:3306 {volume} mysql:{image_tag}",
+      "confirm": true,
+      "params": [
+        { "key": "name", "type": "text", "default": "mysql" },
+        { "key": "password", "type": "text", "default": "secret" },
+        { "key": "dest_port", "label": "Host port", "type": "combobox", "default": "3306", "options": ["3306", "3307", "13306"] },
+        { "key": "image_tag", "label": "Image tag", "type": "select", "default": "8.4", "options": ["8.4", "8.0", "latest"] },
+        { "key": "detached", "label": "Detached", "type": "boolean", "flag": "-d", "default": true },
+        { "key": "volume", "label": "Volume", "type": "text", "optional": true, "flag": "-v", "default": "mysql-vol:/var/lib/mysql" }
+      ]
+    },
+    {
+      "id": "ffmpeg-compress",
+      "name": "ffmpeg-compress",
+      "description": "Compress and rescale a local video recording",
+      "tags": ["video", "ffmpeg"],
+      "template": "ffmpeg -i {input} {scale} {output}",
+      "confirm": false,
+      "params": [
+        { "key": "input", "type": "file" },
+        { "key": "scale", "type": "select", "optional": true, "format": "-vf scale={value}", "options": ["1080:-2", "720:-2", "480:-2"], "default": "1080:-2" },
+        { "key": "output", "type": "text", "default": "out.mp4" }
+      ]
+    }
+  ]
+}
+```
+
+Every `{placeholder}` in `template` maps to a parameter in `params`. Double-brace expressions like `{{.Names}}` (used by `docker`/`kubectl` `--format`) and `\{escaped}` tokens are left untouched as literal text.
+
+| Parameter type | What it does |
+| --- | --- |
+| `text` | Free-text input with an optional `default` value |
+| `select` | Pick from a fixed list of `options` |
+| `combobox` | Cycle through preset `options` or type any custom value |
+| `boolean` | Toggle a standalone `flag` (e.g. `"-d"`) on or off |
+| `file` | Fuzzy-pick a local file or directory path inline |
+
+Any value parameter (`text`, `select`, `combobox`, `file`) can set `"optional": true` along with `"flag"` (e.g. `"-v"` or `"--env="`) or `"format"` (e.g. `"-vf scale={value}"`) so toggling it off omits both the flag and its value cleanly.
+
+### Shell settings
+
+Optional runtime preferences live in `~/.config/avo/config.json`:
+
+```json
+{
+  "shell": "fish",
+  "interactive": true
+}
+```
+
+Supported shells are `fish`, `zsh`, `bash`, and `sh`. When `shell` is omitted, avo auto-detects from `$SHELL` (falling back to `/bin/sh`). Set `"interactive": false` if your shell's interactive startup is slow and you don't need shell aliases or functions.
+
+You can also override settings with environment variables:
+
+| Variable | Description |
+| --- | --- |
+| `AVO_CONFIG_DIR` | Override the config directory directly (takes precedence over `XDG_CONFIG_HOME`) |
+| `AVO_SHELL` | Override the shell used to execute commands (`fish`, `zsh`, `bash`, `sh`) |
+| `AVO_SHELL_INTERACTIVE` | Override interactive `-i` shell mode (`true` or `false`) |
+
+## Tech stack
+
+avo is deliberately lightweight:
+
+- **Go** (1.26+) — compiles to a single fast binary with zero runtime dependencies
+- **Charm v2** ([Bubble Tea v2](https://charm.land/bubbletea/v2) and [Lipgloss v2](https://charm.land/lipgloss/v2)) for the inline TUI and single-pass ANSI highlighting
+- **Cobra** for CLI routing and flags
+- **Plain local JSON** on disk — no database, no background daemon, no accounts, no external services
+- **Native `syscall.Exec`** handoff on Unix so the executed command owns your terminal directly
+
+## Roadmap
+
+avo is being built incrementally — see [goal.org](goal.org) for the full milestone checklist. Coming up next:
+
+- One-off pipe/append field in the confirmation step (e.g. tacking on `| jq .` or `--dry-run` without changing the template)
+- Low-friction command capture straight from Fish/Zsh/Bash history (`avo save`) and deduplicated recent runs (`avo last [N]`)
+- Interactive TUI command creator and token-based quick parameterizer (`avo new`, `avo edit`)
+- Official `avo.schema.json` for editor autocomplete and repo-local `.avo.json` project runbooks
+- Optional shell integration hooks (Fish, Zsh, Bash) and dynamic command-backed options
+
+## Credits
+
+avo is inspired by the speed of Fish's `Ctrl+R` fuzzy history search and command snippet runners like [pet](https://github.com/knqyf263/pet) and [navi](https://github.com/denisidoro/navi), paired with a calm, uncluttered inline TUI built on [Charm](https://charm.sh).
