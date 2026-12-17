@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tortoise10h/avo/internal/config"
+	"github.com/tortoise10h/avo/internal/history"
 	"github.com/tortoise10h/avo/internal/runner"
 	"github.com/tortoise10h/avo/internal/store"
 	"github.com/tortoise10h/avo/internal/template"
@@ -21,10 +22,36 @@ import (
 var Version = "dev"
 
 type tuiRunner func(commands []store.Command) (ui.Result, error)
+type lastTUIRunner func(entries []history.Entry, confirm bool) (ui.LastResult, error)
+type lastConfirmRunner func(entry history.Entry) (ui.LastResult, error)
 type cmdRunner func(ctx context.Context, command string, opts runner.Options) error
+
+type execDeps struct {
+	runTUI         tuiRunner
+	runLastTUI     lastTUIRunner
+	runLastConfirm lastConfirmRunner
+	runCmd         cmdRunner
+}
+
+func defaultDeps() execDeps {
+	return execDeps{
+		runTUI:         defaultTUIRunner,
+		runLastTUI:     defaultLastTUIRunner,
+		runLastConfirm: defaultLastConfirmRunner,
+		runCmd:         defaultCmdRunner,
+	}
+}
 
 func defaultTUIRunner(commands []store.Command) (ui.Result, error) {
 	return ui.Run(commands)
+}
+
+func defaultLastTUIRunner(entries []history.Entry, confirm bool) (ui.LastResult, error) {
+	return ui.RunLast(entries, confirm)
+}
+
+func defaultLastConfirmRunner(entry history.Entry) (ui.LastResult, error) {
+	return ui.RunLastConfirm(entry)
 }
 
 func defaultCmdRunner(ctx context.Context, command string, opts runner.Options) error {
@@ -33,10 +60,10 @@ func defaultCmdRunner(ctx context.Context, command string, opts runner.Options) 
 
 // NewRootCmd builds the root avo Cobra command.
 func NewRootCmd() *cobra.Command {
-	return newRootCmd(defaultTUIRunner, defaultCmdRunner)
+	return newRootCmd(defaultDeps())
 }
 
-func newRootCmd(runTUI tuiRunner, runCmd cmdRunner) *cobra.Command {
+func newRootCmd(d execDeps) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "avo",
 		Short:         "Inline interactive parameterized command runner",
@@ -61,7 +88,7 @@ func newRootCmd(runTUI tuiRunner, runCmd cmdRunner) *cobra.Command {
 
 			// Run the inline Bubble Tea TUI to completion so terminal raw mode is
 			// fully torn down and cooked mode restored BEFORE spawning any child process.
-			res, err := runTUI(cmds)
+			res, err := d.runTUI(cmds)
 			if err != nil {
 				return err
 			}
@@ -78,16 +105,13 @@ func newRootCmd(runTUI tuiRunner, runCmd cmdRunner) *cobra.Command {
 				finalCommand = rendered.Command
 			}
 
-			writeCommandEcho(cmd.ErrOrStderr(), finalCommand)
-
-			return runCmd(cmd.Context(), finalCommand, runner.Options{
-				Shell:       settings.Shell,
-				Interactive: settings.IsInteractive(),
-			})
+			return executeCommand(cmd, d.runCmd, settings, finalCommand, res.Selected.ID)
 		},
 	}
 
 	root.SetVersionTemplate("avo {{.Version}}\n")
+
+	root.AddCommand(newLastCmd(d))
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",
@@ -104,11 +128,18 @@ func newRootCmd(runTUI tuiRunner, runCmd cmdRunner) *cobra.Command {
 
 // Execute runs the avo CLI with the provided arguments and returns a process exit code.
 func Execute(args []string, stdout, stderr io.Writer) int {
-	return executeWithDeps(args, stdout, stderr, defaultTUIRunner, defaultCmdRunner)
+	return executeWithAllDeps(args, stdout, stderr, defaultDeps())
 }
 
 func executeWithDeps(args []string, stdout, stderr io.Writer, runTUI tuiRunner, runCmd cmdRunner) int {
-	root := newRootCmd(runTUI, runCmd)
+	d := defaultDeps()
+	d.runTUI = runTUI
+	d.runCmd = runCmd
+	return executeWithAllDeps(args, stdout, stderr, d)
+}
+
+func executeWithAllDeps(args []string, stdout, stderr io.Writer, d execDeps) int {
+	root := newRootCmd(d)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
@@ -122,6 +153,30 @@ func executeWithDeps(args []string, stdout, stderr io.Writer, runTUI tuiRunner, 
 		return 1
 	}
 	return 0
+}
+
+// executeCommand persists the executed command to avo's run history BEFORE
+// invoking runCmd (critical on Unix where runner.Run replaces the process via
+// syscall.Exec), echoes the command to stderr, and runs it through the shell.
+func executeCommand(cmd *cobra.Command, runCmd cmdRunner, settings config.Settings, command, commandID string) error {
+	recordExecutionHistory(cmd.ErrOrStderr(), command, commandID)
+	writeCommandEcho(cmd.ErrOrStderr(), command)
+
+	return runCmd(cmd.Context(), command, runner.Options{
+		Shell:       settings.Shell,
+		Interactive: settings.IsInteractive(),
+	})
+}
+
+func recordExecutionHistory(stderr io.Writer, command, commandID string) {
+	hs, err := history.NewDefault()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Warning: failed to resolve history path: %v\n", err)
+		return
+	}
+	if _, err := hs.Record(command, commandID); err != nil {
+		_, _ = fmt.Fprintf(stderr, "Warning: failed to save execution history: %v\n", err)
+	}
 }
 
 func writeCommandEcho(w io.Writer, command string) {

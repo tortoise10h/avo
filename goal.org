@@ -83,9 +83,9 @@ Eliminate the "Curation Tax" and provide quick re-runs for recently executed com
 - [ ] Implement =avo save= (defaulting to last history command, plus explicit =--last= flag).
 - [ ] Implement =avo save "<raw command>"= for saving explicit command strings directly.
 - [ ] Support lazy saving: quickly store a raw command with minimal prompts (title/tags optional) so users can parameterize it later.
-- [ ] Implement built-in =avo= execution history storage (keep latest 20 commands with deduplication).
-- [ ] Implement =avo last= to immediately re-run (with confirmation option) the most recent command executed via =avo=.
-- [ ] Implement =avo last <N>= to open an inline selector for the last =N= executed commands.
+- [X] Implement built-in =avo= execution history storage (keep latest 20 commands with deduplication).
+- [X] Implement =avo last= to immediately re-run (with confirmation option) the most recent command executed via =avo=.
+- [X] Implement =avo last <N>= to open an inline selector for the last =N= executed commands.
 
 ** Milestone 4: Interactive Command Management & Authoring UX
 Make editing, parameterizing, and maintaining a command library effortless (for both humans and AI agents).

@@ -5,6 +5,7 @@
 - [Introduction](#introduction)
 - [Quick look](#quick-look)
 - [Features](#features)
+- [Usage](#usage)
 - [Keybindings](#keybindings)
 - [Installation](#installation)
   - [Install with Go](#install-with-go)
@@ -12,6 +13,7 @@
   - [Homebrew](#homebrew)
 - [Configuration](#configuration)
   - [Commands file](#commands-file)
+  - [History file](#history-file)
   - [Shell settings](#shell-settings)
 - [Tech stack](#tech-stack)
 - [Roadmap](#roadmap)
@@ -42,9 +44,20 @@ avo is built specifically for complex, multi-parameter commands — it doesn't t
 - Toggleable standalone flags (like `-d`) and paired optional flag+value options (like `-v {volume}` or `-vf scale={value}`) — turning one off strips both the flag and its argument cleanly without leaving stray spaces
 - Live command preview that updates on every keystroke or toggle and highlights the currently focused parameter
 - Optional per-command confirmation screen (`confirm: true`) so you can inspect the final command before it executes
+- Built-in execution history (`~/.config/avo/history.json`, latest 20 deduplicated runs) with quick re-runs via `avo last` (alias `avo r`), optional `--confirm` / `-c` preview, and an inline selector via `avo last <N>`
 - Safe TTY handoff: completely tears down the TUI before handing off to your shell (`fish`, `zsh`, `bash`, or `sh`) via `syscall.Exec` on Unix, so interactive commands like `ssh`, `docker exec -it`, and `psql` work natively
 - Runs through your shell in interactive mode (`-i`) by default so your aliases and shell functions work, with a config toggle to opt out if your shell startup is slow
 - Strict, human- and AI-agent-friendly local JSON storage (`~/.config/avo/commands.json`) with no bespoke DSL
+
+## Usage
+
+| Command | Description |
+| --- | --- |
+| `avo` | Open the inline fuzzy search TUI for saved commands |
+| `avo last` / `avo r` | Immediately re-run the most recent command executed via `avo` |
+| `avo last -c` / `avo r -c` | Preview and confirm (`--confirm`) the most recent command before re-running |
+| `avo last <N>` / `avo r <N>` | Open an inline selector for the last `N` executed commands (supports `-c` / `--confirm`) |
+| `avo version` | Print the installed avo version |
 
 ## Keybindings
 
@@ -52,15 +65,15 @@ Keyboard shortcuts available across avo:
 
 | Keybinding | Description |
 | --- | --- |
-| `↑` / `↓` or `Ctrl+P` / `Ctrl+N` | Move selection in search, switch form fields, or navigate file picker results |
-| `PgUp` / `PgDn` | Jump a page up or down in search results or file picker |
+| `↑` / `↓` or `Ctrl+P` / `Ctrl+N` | Move selection in search or `avo last <N>` (`j`/`k` also work in `avo last`), switch form fields, or navigate file picker results |
+| `PgUp` / `PgDn` | Jump a page up or down in search results, `avo last <N>`, or file picker |
 | `Tab` / `Shift+Tab` | Move to the next or previous form field (also exits the open file picker) |
 | `←` / `→` | Cycle options in `select` (`h`/`l` also work) and presets in `combobox`, or move the cursor in text inputs |
 | `Space` / `Ctrl+T` | Toggle a `boolean` flag or include/exclude an optional parameter |
 | `↵` | Select a command, pick the highlighted file, submit the form, or run on the confirm screen |
 | `Ctrl+A` / `Ctrl+E` (or `Home` / `End`) | Jump to the start or end of the current input |
 | `Ctrl+W` / `Ctrl+U` | Delete the previous word, or clear to the start of the line |
-| `Esc` | Go back to the previous screen (or quit from search) |
+| `Esc` | Go back to the previous screen (or quit from search / `avo last`; `q` also quits `avo last`) |
 | `Ctrl+C` | Quit avo immediately from any screen |
 
 ## Installation
@@ -144,6 +157,23 @@ Every `{placeholder}` in `template` maps to a parameter in `params`. Double-brac
 
 Any value parameter (`text`, `select`, `combobox`, `file`) can set `"optional": true` along with `"flag"` (e.g. `"-v"` or `"--env="`) or `"format"` (e.g. `"-vf scale={value}"`) so toggling it off omits both the flag and its value cleanly.
 
+### History file
+
+Executed commands are automatically recorded to `~/.config/avo/history.json` (with `0600` permissions) right before shell execution. avo keeps the latest **20** unique commands ordered most-recent first; re-running an older command promotes it to the top without creating duplicates.
+
+```json
+{
+  "version": 1,
+  "entries": [
+    {
+      "command": "docker run --name mysql -e MYSQL_ROOT_PASSWORD=secret -d -p 3307:3306 mysql:8.4",
+      "command_id": "mysql-docker",
+      "ran_at": "2026-12-17T14:09:37Z"
+    }
+  ]
+}
+```
+
 ### Shell settings
 
 Optional runtime preferences live in `~/.config/avo/config.json`:
@@ -180,7 +210,7 @@ avo is deliberately lightweight:
 avo is being built incrementally — see [goal.org](goal.org) for the full milestone checklist. Coming up next:
 
 - One-off pipe/append field in the confirmation step (e.g. tacking on `| jq .` or `--dry-run` without changing the template)
-- Low-friction command capture straight from Fish/Zsh/Bash history (`avo save`) and deduplicated recent runs (`avo last [N]`)
+- Low-friction command capture straight from Fish/Zsh/Bash history (`avo save`)
 - Interactive TUI command creator and token-based quick parameterizer (`avo new`, `avo edit`)
 - Official `avo.schema.json` for editor autocomplete and repo-local `.avo.json` project runbooks
 - Optional shell integration hooks (Fish, Zsh, Bash) and dynamic command-backed options

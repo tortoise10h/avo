@@ -32,6 +32,15 @@ func TestDirAndCommandsPathPrecedence(t *testing.T) {
 		if cmdPath != wantCmdPath {
 			t.Fatalf("CommandsPath() = %q, want %q", cmdPath, wantCmdPath)
 		}
+
+		histPath, err := HistoryPath()
+		if err != nil {
+			t.Fatalf("HistoryPath() error: %v", err)
+		}
+		wantHistPath := filepath.Join(wantDir, "history.json")
+		if histPath != wantHistPath {
+			t.Fatalf("HistoryPath() = %q, want %q", histPath, wantHistPath)
+		}
 	})
 
 	t.Run("XDG_CONFIG_HOME overrides default home", func(t *testing.T) {

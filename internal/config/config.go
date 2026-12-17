@@ -17,6 +17,8 @@ const (
 	AppDirName = "avo"
 	// CommandsFileName is the filename for saved commands JSON storage.
 	CommandsFileName = "commands.json"
+	// HistoryFileName is the filename for avo execution history JSON storage.
+	HistoryFileName = "history.json"
 )
 
 // Dir resolves the avo configuration directory using the following precedence:
@@ -58,6 +60,15 @@ func CommandsPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, CommandsFileName), nil
+}
+
+// HistoryPath returns the full path to avo's history.json file.
+func HistoryPath() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, HistoryFileName), nil
 }
 
 func expandTilde(path string) (string, error) {

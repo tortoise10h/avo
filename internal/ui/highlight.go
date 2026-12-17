@@ -112,6 +112,16 @@ func highlightRendered(cmd store.Command, res template.Result, input template.In
 	return b.String()
 }
 
+// highlightRawCommand styles a raw shell command string in a single pass
+// (bright binary, muted flags, body text arguments) without regexes over ANSI output.
+func highlightRawCommand(command string, s Styles) string {
+	var b strings.Builder
+	seenBinary := false
+	atWordStart := true
+	writeHighlightedLiteral(&b, command, s, s.Text, s.Muted, &seenBinary, &atWordStart)
+	return b.String()
+}
+
 func writeHighlightedParamSegment(
 	b *strings.Builder,
 	p store.Param,
