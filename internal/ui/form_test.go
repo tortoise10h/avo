@@ -112,10 +112,19 @@ func TestFormTextComboboxSelectBooleanAndOptionalToggle(t *testing.T) {
 		t.Fatalf("expected optional flag+value toggle OFF with space include:\n%s", plain)
 	}
 
-	// Submit with Enter.
+	// Submit with Enter -> transitions to ScreenConfirm because Confirm=true.
+	tm, teaCmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if teaCmd != nil {
+		t.Fatal("expected transition to ScreenConfirm before quit when Confirm=true")
+	}
+	if tm.(Model).Screen() != ScreenConfirm {
+		t.Fatalf("Screen() = %v, want ScreenConfirm", tm.(Model).Screen())
+	}
+
+	// Confirm with Enter -> quits with final RenderedCommand.
 	tm, teaCmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if teaCmd == nil {
-		t.Fatal("expected tea.Quit on valid form submit")
+		t.Fatal("expected tea.Quit on Enter in ScreenConfirm")
 	}
 
 	res := tm.(Model).Result()

@@ -720,8 +720,13 @@ func (m formModel) View(s Styles, inner int, termHeight int) string {
 }
 
 func (m formModel) helpPairs() [][2]string {
+	submitLabel := "run"
+	if m.cmd.Confirm {
+		submitLabel = "confirm"
+	}
+
 	if m.cursor < 0 || m.cursor >= len(m.fields) {
-		return [][2]string{{"↵", "confirm"}, {"esc", "back"}}
+		return [][2]string{{"↵", submitLabel}, {"esc", "back"}}
 	}
 
 	f := m.fields[m.cursor]
@@ -757,7 +762,7 @@ func (m formModel) helpPairs() [][2]string {
 		}
 		pairs = append(pairs, [2]string{"space", label})
 	}
-	pairs = append(pairs, [2]string{"↵", "confirm"}, [2]string{"esc", "back"})
+	pairs = append(pairs, [2]string{"↵", submitLabel}, [2]string{"esc", "back"})
 	return pairs
 }
 

@@ -17,6 +17,8 @@ const (
 	ScreenSearch Screen = iota
 	// ScreenForm is the dynamic typed parameter form and live preview screen.
 	ScreenForm
+	// ScreenConfirm is the pre-execution confirmation preview screen.
+	ScreenConfirm
 )
 
 // Result holds the final outcome of an inline avo TUI session.
@@ -36,6 +38,7 @@ type Model struct {
 	screen    Screen
 	search    searchModel
 	form      formModel
+	confirm   confirmModel
 	fileRoot  string
 	loadFiles fileLoader
 	result    Result
@@ -119,6 +122,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if selected != nil {
 			if len(selected.Params) == 0 {
 				in := template.NewInput(*selected)
+				if selected.Confirm {
+					m.confirm = newConfirmModel(*selected, in, ScreenSearch)
+					m.screen = ScreenConfirm
+					return m, nil
+				}
 				rendered := template.Render(*selected, in)
 				m.quitting = true
 				m.result = Result{
@@ -148,6 +156,37 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case formActionSubmit:
 			in, rendered := m.form.RenderResult()
 			cmdCopy := m.form.cmd
+			if cmdCopy.Confirm {
+				m.confirm = newConfirmModel(cmdCopy, in, ScreenForm)
+				m.screen = ScreenConfirm
+				return m, nil
+			}
+			m.quitting = true
+			m.result = Result{
+				Selected:        &cmdCopy,
+				Input:           in,
+				RenderedCommand: rendered.Command,
+			}
+			return m, tea.Quit
+		}
+
+	case ScreenConfirm:
+		switch m.confirm.Update(msg) {
+		case confirmActionQuit:
+			m.quitting = true
+			m.result = Result{Cancelled: true}
+			return m, tea.Quit
+
+		case confirmActionBack:
+			m.screen = m.confirm.returnTo
+			if m.screen == ScreenForm {
+				m.form.clampOffset(m.height)
+			}
+			return m, nil
+
+		case confirmActionRun:
+			in, rendered := m.confirm.RenderResult()
+			cmdCopy := m.confirm.cmd
 			m.quitting = true
 			m.result = Result{
 				Selected:        &cmdCopy,
@@ -176,6 +215,8 @@ func (m Model) View() tea.View {
 		body = m.search.View(m.styles, inner, m.height)
 	case ScreenForm:
 		body = m.form.View(m.styles, inner, m.height)
+	case ScreenConfirm:
+		body = m.confirm.View(m.styles, inner)
 	}
 
 	box := m.styles.Frame.Width(outer).Render(body)

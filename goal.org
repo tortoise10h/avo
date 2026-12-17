@@ -69,7 +69,7 @@ Deliver the core "10-second pitch" experience: run =avo=, search, fill typed for
   - =boolean= toggle for enabling/disabling flags and optional flag groups.
   - =file= fuzzy picker for interactively selecting local file/directory paths.
 - [X] Build real-time live command preview bar that updates on every keystroke or toggle.
-- [ ] Build confirmation step displaying the final rendered command before running (configurable per command).
+- [X] Build confirmation step displaying the final rendered command before running (configurable per command).
 - [ ] Add quick "append / pipe" field in the confirmation step so users can tack on one-off suffixes (e.g. =| jq .=, =--dry-run=) without modifying the saved template.
 - [ ] Implement command execution runner:
   - Cleanly exit Bubble Tea and restore terminal state before spawning child process.
