@@ -55,7 +55,7 @@ type LastModel struct {
 // When confirm is true, selecting an entry opens a pre-execution confirmation preview.
 func NewLastModel(entries []history.Entry, confirm bool) LastModel {
 	return LastModel{
-		styles:  DefaultStyles(),
+		styles:  NewStyles(initialDarkBackground()),
 		width:   defaultOuterWidth,
 		screen:  LastScreenSelect,
 		entries: slices.Clone(entries),
@@ -68,7 +68,7 @@ func NewLastModel(entries []history.Entry, confirm bool) LastModel {
 // single history entry (used by `avo last --confirm`).
 func NewLastConfirmModel(entry history.Entry) LastModel {
 	return LastModel{
-		styles:            DefaultStyles(),
+		styles:            NewStyles(initialDarkBackground()),
 		width:             defaultOuterWidth,
 		screen:            LastScreenConfirm,
 		entries:           []history.Entry{entry},
@@ -115,12 +115,18 @@ func (m LastModel) Screen() LastScreen {
 
 // Init implements tea.Model.
 func (m LastModel) Init() tea.Cmd {
-	return nil
+	return tea.RequestBackgroundColor
 }
 
 // Update implements tea.Model.
 func (m LastModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		isDark := msg.IsDark()
+		setDetectedDarkBackground(isDark)
+		m.styles = NewStyles(isDark)
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		if msg.Width > 0 {
 			m.width = msg.Width

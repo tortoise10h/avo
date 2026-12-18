@@ -4,17 +4,19 @@ Minimalist inline TUI inspired by an avocado. Every screen must look calm, fast 
 
 ## Avocado Palette
 
-| Token | Hex | Role |
-|---|---|---|
-| Primary Green | `#83C092` | Outer frame border, `avo` brand, `❯` cursor, active row, filled values, `[✓]` toggles |
-| Secondary Cream | `#E8D4A2` | `{placeholders}`, focused field label, flags, keybinding hints, focused live-preview token |
-| Ink on Green | `#151C18` | Text on `#83C092` fills (active `select` pill, active editor chip) |
-| Ink on Cream | `#1A160E` | Text on `#E8D4A2` fills (focused token in live preview) |
-| Moss Divider | `#3A4740` | Subtle horizontal `─` dividers |
-| Bright Text | `#F2EFE6` | Command binary, focused input value, screen title |
-| Body Text | `#D9D5C9` | Default readable text & active row description |
-| Muted Text | `#7F8F84` | Unfocused field labels, file paths |
-| Dim Text | `#5A685F` | Descriptions, `$ ` prefix, help labels, disabled/omitted flags |
+`avo` adapts automatically to dark and light terminal backgrounds via Bubble Tea v2 `tea.RequestBackgroundColor` / `tea.BackgroundColorMsg` and `lipgloss.LightDark`.
+
+| Token | Dark Hex | Light Hex | Role |
+|---|---|---|---|
+| Primary Green | `#83C092` | `#3B7A50` | Outer frame border, `avo` brand, `❯` cursor, active row, filled values, `[✓]` toggles |
+| Secondary Cream / Ochre | `#E8D4A2` | `#9A6B16` | `{placeholders}`, focused field label, keybinding hints |
+| Ink on Green | `#151C18` | `#F7FAF7` | Text on green accent fills (active `select` pill, active editor chip) |
+| Focused Token Fill / Ink | `#E8D4A2` / `#1A160E` | `#EFE0B6` / `#2A2112` | Focused token highlight in `$ ...` live preview |
+| Moss Divider | `#3A4740` | `#C8D1CA` | Subtle horizontal `─` dividers |
+| Bright Text | `#F2EFE6` | `#1A221D` | Command binary, focused input value, screen title |
+| Body Text | `#D9D5C9` | `#2E3832` | Default readable text |
+| Muted Text | `#7F8F84` | `#5E6E64` | Unfocused field labels, file paths, flags, active command description |
+| Dim Text | `#5A685F` | `#8C9A91` | `$ ` prefix, help labels, placeholders, disabled/omitted flags |
 
 ## Layout Rules
 - **Inline only**: never use `AltScreen`. The TUI appears directly below the user's prompt so prior terminal output stays visible.
@@ -34,6 +36,7 @@ Minimalist inline TUI inspired by an avocado. Every screen must look calm, fast 
 
 ## Visual Patterns
 - **Header**: `avo / <screen-or-command>` (or `avo  ❯ search commands...` with `1/5` right-aligned on Search).
+- **Search list**: full-width command names (no fixed description column) so natural-language names stay readable; the active command's optional description and `$ ...` template appear below a `─` divider.
 - **Live preview**: prefixed with dim `$ `, updated on every keystroke/toggle.
 - **Selection**: `❯ ` in `#83C092` bold; no full-row background block needed.
 - **Help footer**: one single quiet line at the bottom (`↑↓ move   ↵ select   esc quit`), cream keys + dim labels.

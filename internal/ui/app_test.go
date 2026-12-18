@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"regexp"
 	"strings"
 	"testing"
@@ -53,6 +54,73 @@ func TestModelRendersInlineWithAvocadoFrame(t *testing.T) {
 	// Minimalism check: tags must NOT appear in command rows.
 	if strings.Contains(plain, "[docker]") || strings.Contains(plain, "#docker") {
 		t.Fatalf("rendered list should not render tag pills:\n%s", plain)
+	}
+}
+
+func TestSearchLongNamesAndOptionalPreviewDescription(t *testing.T) {
+	cmds := []store.Command{
+		{
+			ID:          "staging-pod",
+			Name:        "Command to access staging pod",
+			Description: "Open an interactive shell inside the staging API pod",
+			Template:    "kubectl exec -it -n staging {pod} -- sh",
+			Params:      []store.Param{{Key: "pod", Type: store.ParamTypeText}},
+		},
+		{
+			ID:       "no-desc-cmd",
+			Name:     "SSH tunnel to staging Postgres DB via bastion",
+			Template: "ssh -N -L 15432:db.internal:5432 bastion",
+		},
+	}
+
+	var tm tea.Model = NewModel(cmds)
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	// Both long names should appear in full without 20-char truncation.
+	plain := stripANSI(tm.View().Content)
+	for _, want := range []string{
+		"❯ Command to access staging pod",
+		"  SSH tunnel to staging Postgres DB via bastion",
+		"Open an interactive shell inside the staging API pod",
+		"$ kubectl exec -it -n staging {pod} -- sh",
+	} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("rendered view missing %q\n--- rendered ---\n%s", want, plain)
+		}
+	}
+
+	// Description must only appear in the bottom preview (below the second divider),
+	// not inline on the command list row.
+	lines := strings.Split(strings.TrimSuffix(plain, "\n"), "\n")
+	for _, line := range lines {
+		if strings.Contains(line, "❯ Command to access staging pod") && strings.Contains(line, "Open an interactive shell") {
+			t.Fatalf("description should not be rendered inline on the name row: %q", line)
+		}
+	}
+
+	// Moving to a command with no description should omit the description cleanly
+	// and keep exact alignment across narrow and wide widths.
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	for _, width := range []int{60, 80, 140} {
+		tm, _ = tm.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		view := tm.View()
+		strippedLines := strings.Split(strings.TrimSuffix(stripANSI(view.Content), "\n"), "\n")
+		for i, line := range strippedLines {
+			if w := lipgloss.Width(line); w != width {
+				t.Errorf("width=%d line %d display width = %d, want %d\nline: %q", width, i, w, width, line)
+			}
+			if loc := reLeakedANSI.FindString(line); loc != "" {
+				t.Errorf("width=%d line %d leaked ANSI %q in %q", width, i, loc, line)
+			}
+		}
+
+		noDescPlain := stripANSI(view.Content)
+		if strings.Contains(noDescPlain, "Open an interactive shell") {
+			t.Fatalf("width=%d: unselected command description should not appear:\n%s", width, noDescPlain)
+		}
+		if !strings.Contains(noDescPlain, "$ ssh -N -L 15432:db.internal:5432 bastion") {
+			t.Fatalf("width=%d: expected active command preview:\n%s", width, noDescPlain)
+		}
 	}
 }
 
@@ -356,6 +424,63 @@ func TestSearchEmptyLibraryAndNoMatches(t *testing.T) {
 	tm, cmd = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Fatal("Enter on 0 matches should not quit")
+	}
+}
+
+func TestAdaptiveLightAndDarkTheme(t *testing.T) {
+	t.Cleanup(func() { detectedBGState.Store(0) })
+
+	if !darkBackgroundFromEnv("") {
+		t.Fatal("empty COLORFGBG should default to dark")
+	}
+	if !darkBackgroundFromEnv("15;0") {
+		t.Fatal("COLORFGBG=15;0 should detect dark background")
+	}
+	if darkBackgroundFromEnv("0;15") {
+		t.Fatal("COLORFGBG=0;15 should detect light background")
+	}
+	if darkBackgroundFromEnv("0;default;7") {
+		t.Fatal("COLORFGBG=0;default;7 should detect light background")
+	}
+
+	m := NewModel(sampleTestCommands())
+	if m.Init() == nil {
+		t.Fatal("Model.Init() should request terminal background color")
+	}
+
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	tm, _ = tm.Update(tea.BackgroundColorMsg{Color: color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}})
+	lightModel := tm.(Model)
+	if lightModel.styles.Text.GetForeground() != ColorLightText {
+		t.Fatalf("light Text foreground = %v, want %v", lightModel.styles.Text.GetForeground(), ColorLightText)
+	}
+	if lightModel.styles.Muted.GetForeground() != ColorLightMuted {
+		t.Fatalf("light Muted foreground = %v, want %v", lightModel.styles.Muted.GetForeground(), ColorLightMuted)
+	}
+	if lightModel.styles.Dim.GetForeground() != ColorLightDim {
+		t.Fatalf("light Dim foreground = %v, want %v", lightModel.styles.Dim.GetForeground(), ColorLightDim)
+	}
+	if lightModel.styles.Bright.GetForeground() != ColorLightBright {
+		t.Fatalf("light Bright foreground = %v, want %v", lightModel.styles.Bright.GetForeground(), ColorLightBright)
+	}
+
+	// Verify light mode renders cleanly without alignment or ANSI regressions.
+	lightView := stripANSI(lightModel.View().Content)
+	for i, line := range strings.Split(strings.TrimSuffix(lightView, "\n"), "\n") {
+		if w := lipgloss.Width(line); w != 80 {
+			t.Errorf("light view line %d width = %d, want 80", i, w)
+		}
+	}
+
+	tm, _ = tm.Update(tea.BackgroundColorMsg{Color: color.RGBA{R: 0x12, G: 0x16, B: 0x14, A: 0xFF}})
+	darkModel := tm.(Model)
+	if darkModel.styles.Text.GetForeground() != ColorText {
+		t.Fatalf("dark Text foreground = %v, want %v", darkModel.styles.Text.GetForeground(), ColorText)
+	}
+	if darkModel.styles.Dim.GetForeground() != ColorDim {
+		t.Fatalf("dark Dim foreground = %v, want %v", darkModel.styles.Dim.GetForeground(), ColorDim)
 	}
 }
 

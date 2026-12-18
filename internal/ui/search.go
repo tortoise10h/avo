@@ -14,8 +14,6 @@ import (
 const (
 	defaultMaxSearchRows = 8
 	minSearchRows        = 3
-	searchNameMaxWidth   = 20
-	searchNameColWidth   = 22
 	searchPlaceholder    = "search commands..."
 )
 
@@ -154,8 +152,9 @@ func (m *searchModel) pageCursor(delta int, termHeight int) {
 func (m searchModel) visibleRows(termHeight int) int {
 	limit := defaultMaxSearchRows
 	if termHeight > 0 {
-		// Reserve space for frame borders (2), header, divider, blank+preview (2-3), blank+help (2).
-		avail := termHeight - 10
+		// Reserve space for frame borders (2), header, top divider, bottom divider,
+		// optional description + preview (2-3), blank + help (2).
+		avail := termHeight - 11
 		if avail < minSearchRows {
 			avail = minSearchRows
 		}
@@ -241,38 +240,29 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 			end = len(m.matches)
 		}
 
-		descMax := inner - 2 - searchNameColWidth - 1
+		nameMax := max(inner-2, 1)
 		rows := make([]string, 0, end-offset)
 		for i := offset; i < end; i++ {
 			cmd := m.matches[i].Command
 			sel := i == m.cursor
 
-			name := padRight(truncatePlain(cmd.Name, searchNameMaxWidth), searchNameColWidth)
-			desc := ""
-			if descMax > 0 && cmd.Description != "" {
-				desc = truncatePlain(cmd.Description, descMax)
-			}
-
+			name := truncatePlain(collapseSingleLine(cmd.Name), nameMax)
 			if sel {
-				row := s.GreenBold.Render("❯ ") + s.GreenBold.Render(name)
-				if desc != "" {
-					row += " " + s.Text.Render(desc)
-				}
-				rows = append(rows, row)
+				rows = append(rows, s.GreenBold.Render("❯ ")+s.GreenBold.Render(name))
 			} else {
-				row := "  " + s.Text.Render(name)
-				if desc != "" {
-					row += " " + s.Dim.Render(desc)
-				}
-				rows = append(rows, row)
+				rows = append(rows, "  "+s.Text.Render(name))
 			}
 		}
 
 		sections = append(sections, strings.Join(rows, "\n"))
+		sections = append(sections, dividerLine(s, inner))
 
 		active := m.matches[m.cursor].Command
+		if desc := collapseSingleLine(active.Description); desc != "" {
+			sections = append(sections, wrapText(s.Muted.Render(desc), inner))
+		}
 		preview := wrapText(s.Dim.Render("$ ")+highlightTemplate(active, s), inner)
-		sections = append(sections, "", preview)
+		sections = append(sections, preview)
 	}
 
 	help := renderHelp(s, [][2]string{

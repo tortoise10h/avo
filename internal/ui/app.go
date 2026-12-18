@@ -49,7 +49,7 @@ type Model struct {
 // with the default Avocado palette styles.
 func NewModel(commands []store.Command) Model {
 	return Model{
-		styles:    DefaultStyles(),
+		styles:    NewStyles(initialDarkBackground()),
 		width:     defaultOuterWidth,
 		screen:    ScreenSearch,
 		search:    newSearchModel(commands),
@@ -91,12 +91,18 @@ func (m Model) Query() string {
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	return nil
+	return tea.RequestBackgroundColor
 }
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		isDark := msg.IsDark()
+		setDetectedDarkBackground(isDark)
+		m.styles = NewStyles(isDark)
+		return m, nil
+
 	case tea.WindowSizeMsg:
 		if msg.Width > 0 {
 			m.width = msg.Width
