@@ -1,4 +1,6 @@
-# avo
+<p align="center">
+  <img src="assets/avo-logo.png" alt="avo" width="360" />
+</p>
 
 ## Contents
 
