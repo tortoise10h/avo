@@ -36,9 +36,10 @@ avo is built specifically for complex, multi-parameter commands — it doesn't t
 
 ## Quick look
 
-<img width="3015" height="948" alt="image" src="https://github.com/user-attachments/assets/c2b3f3aa-b8e2-4bad-beab-7eca31c3c3d5" />
+<img width="1680" height="573" alt="image" src="https://github.com/user-attachments/assets/1cddab9d-9449-4d45-9e5d-e7b69a52f3ac" />
 
-<img width="3021" height="761" alt="image" src="https://github.com/user-attachments/assets/d84cbd3a-9263-4850-bdad-ae658ad84be5" />
+<img width="1675" height="369" alt="image" src="https://github.com/user-attachments/assets/08348f49-7916-49a2-a6e0-f2a3282e708b" />
+
 
 ## Features
 
