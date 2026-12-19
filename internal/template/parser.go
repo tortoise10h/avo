@@ -127,6 +127,47 @@ func Placeholders(tmpl string) []string {
 	return keys
 }
 
+// EscapeLiteral escapes any raw shell text so that Parse/Render reproduces raw
+// verbatim with zero placeholder tokens (e.g. "${API_TOKEN}" -> "$\{API_TOKEN}",
+// "\{foo}" -> "\\{foo}"). Double-brace expressions like "{{.Names}}" and
+// non-identifier braces like '{"env":"staging"}' are left untouched.
+func EscapeLiteral(raw string) string {
+	if raw == "" {
+		return ""
+	}
+
+	var b strings.Builder
+	b.Grow(len(raw))
+
+	n := len(raw)
+	for i := 0; i < n; i++ {
+		if raw[i] == '\\' && i+1 < n && raw[i+1] == '{' {
+			if end := matchPlaceholderClose(raw, i+1); end != -1 {
+				b.WriteString(`\\`)
+				b.WriteString(raw[i+1 : end+1])
+				i = end
+				continue
+			}
+		}
+
+		if raw[i] == '{' {
+			isDouble := (i > 0 && raw[i-1] == '{') || (i+1 < n && raw[i+1] == '{')
+			if !isDouble {
+				if end := matchPlaceholderClose(raw, i); end != -1 {
+					b.WriteByte('\\')
+					b.WriteString(raw[i : end+1])
+					i = end
+					continue
+				}
+			}
+		}
+
+		b.WriteByte(raw[i])
+	}
+
+	return b.String()
+}
+
 // matchPlaceholderClose checks whether tmpl[openIdx:] begins with a valid {key}
 // token and returns the byte index of the closing '}', or -1 if not.
 func matchPlaceholderClose(tmpl string, openIdx int) int {

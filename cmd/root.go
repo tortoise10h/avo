@@ -25,21 +25,27 @@ var Version = "dev"
 type tuiRunner func(commands []store.Command) (ui.Result, error)
 type lastTUIRunner func(entries []history.Entry, confirm bool) (ui.LastResult, error)
 type lastConfirmRunner func(entry history.Entry) (ui.LastResult, error)
+type saveTUIRunner func() (ui.SaveResult, error)
+type lastShellCmdReader func(opts history.Options) (history.ShellCommand, error)
 type cmdRunner func(ctx context.Context, command string, opts runner.Options) error
 
 type execDeps struct {
-	runTUI         tuiRunner
-	runLastTUI     lastTUIRunner
-	runLastConfirm lastConfirmRunner
-	runCmd         cmdRunner
+	runTUI           tuiRunner
+	runLastTUI       lastTUIRunner
+	runLastConfirm   lastConfirmRunner
+	runSaveTUI       saveTUIRunner
+	readLastShellCmd lastShellCmdReader
+	runCmd           cmdRunner
 }
 
 func defaultDeps() execDeps {
 	return execDeps{
-		runTUI:         defaultTUIRunner,
-		runLastTUI:     defaultLastTUIRunner,
-		runLastConfirm: defaultLastConfirmRunner,
-		runCmd:         defaultCmdRunner,
+		runTUI:           defaultTUIRunner,
+		runLastTUI:       defaultLastTUIRunner,
+		runLastConfirm:   defaultLastConfirmRunner,
+		runSaveTUI:       defaultSaveTUIRunner,
+		readLastShellCmd: defaultLastShellCmdReader,
+		runCmd:           defaultCmdRunner,
 	}
 }
 
@@ -53,6 +59,14 @@ func defaultLastTUIRunner(entries []history.Entry, confirm bool) (ui.LastResult,
 
 func defaultLastConfirmRunner(entry history.Entry) (ui.LastResult, error) {
 	return ui.RunLastConfirm(entry)
+}
+
+func defaultSaveTUIRunner() (ui.SaveResult, error) {
+	return ui.RunSave()
+}
+
+func defaultLastShellCmdReader(opts history.Options) (history.ShellCommand, error) {
+	return history.LastShellCommand(opts)
 }
 
 func defaultCmdRunner(ctx context.Context, command string, opts runner.Options) error {
@@ -113,6 +127,7 @@ func newRootCmd(d execDeps) *cobra.Command {
 	root.SetVersionTemplate("avo {{.Version}}\n")
 
 	root.AddCommand(newLastCmd(d))
+	root.AddCommand(newSaveCmd(d))
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

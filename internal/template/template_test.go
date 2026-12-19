@@ -215,6 +215,53 @@ func TestParseAndEscaping(t *testing.T) {
 	}
 }
 
+func TestEscapeLiteralRoundTrip(t *testing.T) {
+	cases := []string{
+		"",
+		"docker ps -a",
+		`curl -s -H "Authorization: Bearer ${API_TOKEN}" -X POST https://api.staging.io/v1/jobs -d '{"env":"staging"}'`,
+		"echo {foo} {bar_baz} {a-1}",
+		`echo \{foo} \\{bar}`,
+		`docker ps --format '{{.Names}} {{.Status}}'`,
+		`echo '{{name}}'`,
+		`awk '{print $1}' file.txt`,
+		`find . -name '*.go' -exec grep -n foo {} +`,
+		"echo line1\necho ${HOME}",
+	}
+
+	for _, raw := range cases {
+		escaped := EscapeLiteral(raw)
+		if keys := Placeholders(escaped); len(keys) != 0 {
+			t.Fatalf("Placeholders(EscapeLiteral(%q)) = %v, want empty (escaped=%q)", raw, keys, escaped)
+		}
+
+		if raw == "" {
+			if escaped != "" {
+				t.Fatalf("EscapeLiteral(\"\") = %q, want \"\"", escaped)
+			}
+			continue
+		}
+
+		cmd := store.Command{
+			ID:       "test-cmd",
+			Name:     "test-cmd",
+			Template: escaped,
+		}
+		if err := cmd.Validate(); err != nil {
+			t.Fatalf("Command.Validate() failed for raw=%q (escaped=%q): %v", raw, escaped, err)
+		}
+
+		res, err := RenderStrict(cmd, Input{})
+		if err != nil {
+			t.Fatalf("RenderStrict() failed for raw=%q: %v", raw, err)
+		}
+		if res.Command != raw {
+			t.Fatalf("round-trip mismatch:\n raw:     %q\n escaped: %q\n got:     %q", raw, escaped, res.Command)
+		}
+		assertSegmentInvariants(t, res)
+	}
+}
+
 func TestStoreValidationParity(t *testing.T) {
 	// Verify that store.Command.Validate() and template.Parse agree on tricky templates.
 	cmd := store.Command{

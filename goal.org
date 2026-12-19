@@ -80,8 +80,8 @@ Deliver the core "10-second pitch" experience: run =avo=, search, fill typed for
 Eliminate the "Curation Tax" and provide quick re-runs for recently executed commands.
 
 - [X] Implement shell history readers for Fish, Zsh, and Bash to fetch the most recently executed command cleanly (unexpanded, no quote-escaping bugs).
-- [ ] Implement =avo save= (defaulting to last history command, plus explicit =--last= flag).
-- [ ] Implement =avo save "<raw command>"= for saving explicit command strings directly.
+- [X] Implement =avo save= with a minimal inline input (command + optional name) so users can paste commands directly.
+- [X] Implement =avo save last= to read the last command from shell history and save it automatically.
 - [ ] Support lazy saving: quickly store a raw command with minimal prompts (title/tags optional) so users can parameterize it later.
 - [X] Implement built-in =avo= execution history storage (keep latest 20 commands with deduplication).
 - [X] Implement =avo last= to immediately re-run (with confirmation option) the most recent command executed via =avo=.
