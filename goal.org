@@ -79,7 +79,7 @@ Deliver the core "10-second pitch" experience: run =avo=, search, fill typed for
 ** Milestone 3: Low-Friction Capture (=avo save=) & Run History (=avo last=)
 Eliminate the "Curation Tax" and provide quick re-runs for recently executed commands.
 
-- [ ] Implement shell history readers for Fish, Zsh, and Bash to fetch the most recently executed command cleanly (unexpanded, no quote-escaping bugs).
+- [X] Implement shell history readers for Fish, Zsh, and Bash to fetch the most recently executed command cleanly (unexpanded, no quote-escaping bugs).
 - [ ] Implement =avo save= (defaulting to last history command, plus explicit =--last= flag).
 - [ ] Implement =avo save "<raw command>"= for saving explicit command strings directly.
 - [ ] Support lazy saving: quickly store a raw command with minimal prompts (title/tags optional) so users can parameterize it later.
