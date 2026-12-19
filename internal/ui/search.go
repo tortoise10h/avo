@@ -78,33 +78,45 @@ func (m searchModel) Selected() (store.Command, bool) {
 	return m.matches[m.cursor].Command, true
 }
 
-func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Command, quit bool) {
+func isAltPipeKey(kp tea.KeyPressMsg) bool {
+	s := kp.String()
+	return s == "alt+|" || s == `alt+shift+\`
+}
+
+func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Command, withPipe bool, quit bool) {
 	if kp, ok := msg.(tea.KeyPressMsg); ok {
+		if isAltPipeKey(kp) {
+			if cmd, ok := m.Selected(); ok {
+				return &cmd, true, false
+			}
+			return nil, false, false
+		}
+
 		switch kp.String() {
 		case "ctrl+c", "esc":
-			return nil, true
+			return nil, false, true
 
 		case "enter":
 			if cmd, ok := m.Selected(); ok {
-				return &cmd, false
+				return &cmd, false, false
 			}
-			return nil, false
+			return nil, false, false
 
 		case "up", "ctrl+p":
 			m.moveCursor(-1, termHeight)
-			return nil, false
+			return nil, false, false
 
 		case "down", "ctrl+n":
 			m.moveCursor(1, termHeight)
-			return nil, false
+			return nil, false, false
 
 		case "pgup":
 			m.pageCursor(-m.visibleRows(termHeight), termHeight)
-			return nil, false
+			return nil, false, false
 
 		case "pgdown":
 			m.pageCursor(m.visibleRows(termHeight), termHeight)
-			return nil, false
+			return nil, false, false
 		}
 	}
 
@@ -112,7 +124,7 @@ func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Comma
 		m.refilter()
 	}
 
-	return nil, false
+	return nil, false, false
 }
 
 func (m *searchModel) refilter() {
@@ -268,6 +280,7 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 	help := renderHelp(s, [][2]string{
 		{"↑↓", "move"},
 		{"↵", "select"},
+		{"alt+|", "pipe"},
 		{"esc", "quit"},
 	}, inner)
 

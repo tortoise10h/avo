@@ -51,6 +51,10 @@ func highlightTemplate(cmd store.Command, s Styles) string {
 	return b.String()
 }
 
+// focusedSuffixKey is an internal sentinel passed to highlightRendered to
+// emphasize SegmentSuffix without colliding with user parameter keys.
+const focusedSuffixKey = "\x00suffix"
+
 // highlightRendered styles a rendered template.Result in a single pass using
 // structured Segments (never running regexes over ANSI output). The currently
 // focused parameter's value or flag is emphasized with TokActive.
@@ -104,7 +108,7 @@ func highlightRendered(cmd store.Command, res template.Result, input template.In
 
 		case template.SegmentSuffix:
 			seenBinary = true
-			b.WriteString(s.Green.Render(seg.Text))
+			writeHighlightedValue(&b, seg.Text, focusedKey == focusedSuffixKey, s.Cream, s)
 			atWordStart = false
 		}
 	}

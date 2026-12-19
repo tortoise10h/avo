@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -119,7 +120,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch m.screen {
 	case ScreenSearch:
-		selected, quit := m.search.Update(msg, m.height)
+		selected, withPipe, quit := m.search.Update(msg, m.height)
 		if quit {
 			m.quitting = true
 			m.result = Result{Cancelled: true}
@@ -128,8 +129,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if selected != nil {
 			if len(selected.Params) == 0 {
 				in := template.NewInput(*selected)
-				if selected.Confirm {
+				if selected.Confirm || withPipe {
 					m.confirm = newConfirmModel(*selected, in, ScreenSearch)
+					if withPipe {
+						m.confirm.beginPipeEdit()
+						m.confirm.runOnApply = !selected.Confirm
+					}
 					m.screen = ScreenConfirm
 					return m, nil
 				}
@@ -143,6 +148,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 			m.form = newFormModel(*selected, m.fileRoot, m.loadFiles)
+			m.form.pipeEnabled = withPipe
 			m.form.clampOffset(m.height)
 			m.screen = ScreenForm
 			return m, nil
@@ -156,6 +162,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case formActionBack:
+			m.confirm = confirmModel{}
 			m.screen = ScreenSearch
 			return m, nil
 
@@ -163,6 +170,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			in, rendered := m.form.RenderResult()
 			cmdCopy := m.form.cmd
 			if cmdCopy.Confirm {
+				if !m.form.pipeEnabled && m.confirm.cmd.ID == cmdCopy.ID && m.confirm.returnTo == ScreenForm {
+					in.Suffix = m.confirm.input.Suffix
+				}
 				m.confirm = newConfirmModel(cmdCopy, in, ScreenForm)
 				m.screen = ScreenConfirm
 				return m, nil
@@ -186,6 +196,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case confirmActionBack:
 			m.screen = m.confirm.returnTo
 			if m.screen == ScreenForm {
+				if m.form.pipeEnabled {
+					m.form.pipeInput.SetValue(strings.TrimSpace(m.confirm.input.Suffix))
+				}
 				m.form.clampOffset(m.height)
 			}
 			return m, nil

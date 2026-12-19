@@ -44,6 +44,10 @@ type formModel struct {
 	offset     int
 	missingKey string
 
+	// Optional trailing pipe/append field enabled via alt+| on ScreenSearch.
+	pipeEnabled bool
+	pipeInput   lineInput
+
 	// Local files discovered lazily when the command has at least one file param.
 	filesLoaded bool
 	allFiles    []fileEntry
@@ -190,8 +194,22 @@ func (m *formModel) closeComboboxPicker(idx int, commitIfSelected bool) {
 	f.comboOffset = 0
 }
 
+func (m formModel) totalRows() int {
+	if m.pipeEnabled {
+		return len(m.fields) + 1
+	}
+	return len(m.fields)
+}
+
+func (m formModel) onPipeRow() bool {
+	return m.pipeEnabled && m.cursor == len(m.fields)
+}
+
 // FocusedKey returns the key of the currently focused parameter (or "" if none).
 func (m formModel) FocusedKey() string {
+	if m.onPipeRow() {
+		return focusedSuffixKey
+	}
 	if m.cursor < 0 || m.cursor >= len(m.fields) {
 		return ""
 	}
@@ -230,10 +248,14 @@ func (m formModel) BuildInput() template.Input {
 		}
 	}
 
-	return template.Input{
+	in := template.Input{
 		Values:  values,
 		Enabled: enabled,
 	}
+	if m.pipeEnabled {
+		in.Suffix = m.pipeInput.Value()
+	}
+	return in
 }
 
 // RenderResult renders the command using current live form state.
@@ -263,6 +285,27 @@ func (m *formModel) Update(msg tea.Msg, termHeight int) formAction {
 				return formActionSubmit
 			}
 		}
+		return formActionNone
+	}
+
+	if m.onPipeRow() {
+		if kp, ok := msg.(tea.KeyPressMsg); ok {
+			switch kp.String() {
+			case "ctrl+c":
+				return formActionQuit
+			case "esc":
+				return formActionBack
+			case "tab", "down", "ctrl+n":
+				m.moveField(1, termHeight)
+				return formActionNone
+			case "shift+tab", "up", "ctrl+p":
+				m.moveField(-1, termHeight)
+				return formActionNone
+			case "enter":
+				return m.trySubmit(termHeight)
+			}
+		}
+		m.pipeInput.HandleMsg(msg, true, true)
 		return formActionNone
 	}
 
@@ -666,7 +709,7 @@ func (m *formModel) trySubmit(termHeight int) formAction {
 }
 
 func (m *formModel) moveField(delta int, termHeight int) {
-	n := len(m.fields)
+	n := m.totalRows()
 	if n == 0 {
 		return
 	}
@@ -675,16 +718,18 @@ func (m *formModel) moveField(delta int, termHeight int) {
 }
 
 func (m *formModel) focusField(idx int, termHeight int) {
-	if idx < 0 || idx >= len(m.fields) {
+	if idx < 0 || idx >= m.totalRows() {
 		return
 	}
 	moved := idx != m.cursor
 	if moved {
-		m.closeFilePicker(m.cursor, true)
-		m.closeComboboxPicker(m.cursor, true)
+		if m.cursor >= 0 && m.cursor < len(m.fields) {
+			m.closeFilePicker(m.cursor, true)
+			m.closeComboboxPicker(m.cursor, true)
+		}
 		m.cursor = idx
 	}
-	if m.fields[m.cursor].enabled {
+	if m.cursor < len(m.fields) && m.fields[m.cursor].enabled {
 		switch m.fields[m.cursor].param.Type {
 		case store.ParamTypeFile:
 			m.openFilePicker(m.cursor)
@@ -840,7 +885,7 @@ func (m *formModel) clampOffset(termHeight int) {
 	if m.cursor >= m.offset+vis {
 		m.offset = m.cursor - vis + 1
 	}
-	maxOff := len(m.fields) - vis
+	maxOff := m.totalRows() - vis
 	if maxOff < 0 {
 		maxOff = 0
 	}
@@ -868,14 +913,39 @@ func (m formModel) View(s Styles, inner int, termHeight int) string {
 		offset = m.cursor - vis + 1
 	}
 	end := offset + vis
-	if end > len(m.fields) {
-		end = len(m.fields)
+	if end > m.totalRows() {
+		end = m.totalRows()
 	}
 
 	ctrlMax := max(inner-formPrefixWidth, 1)
 	rows := make([]string, 0, (end-offset)+defaultMaxPickerRows)
 
 	for i := offset; i < end; i++ {
+		if i == len(m.fields) {
+			focused := i == m.cursor
+			ptr := "  "
+			if focused {
+				ptr = s.GreenBold.Render("❯ ")
+			}
+			labelText := "pipe"
+			labelPad := strings.Repeat(" ", max(formLabelColWidth-lipgloss.Width(labelText), 0))
+			var label string
+			var ctrl string
+			if focused {
+				label = s.CreamBold.Render(labelText) + labelPad
+				ctrl = m.pipeInput.RenderFocused(s, ctrlMax)
+			} else {
+				label = s.Muted.Render(labelText) + labelPad
+				if val := m.pipeInput.Value(); val != "" {
+					ctrl = s.Text.Render(truncatePlain(val, ctrlMax))
+				} else {
+					ctrl = s.Dim.Render(truncatePlain(pipePlaceholder, ctrlMax))
+				}
+			}
+			rows = append(rows, ptr+label+ctrl)
+			continue
+		}
+
 		f := m.fields[i]
 		focused := i == m.cursor
 
@@ -926,6 +996,15 @@ func (m formModel) helpPairs() [][2]string {
 	submitLabel := "run"
 	if m.cmd.Confirm {
 		submitLabel = "confirm"
+	}
+
+	if m.onPipeRow() {
+		var pairs [][2]string
+		if m.totalRows() > 1 {
+			pairs = append(pairs, [2]string{"↑↓", "field"})
+		}
+		pairs = append(pairs, [2]string{"↵", submitLabel}, [2]string{"esc", "back"})
+		return pairs
 	}
 
 	if m.cursor < 0 || m.cursor >= len(m.fields) {
