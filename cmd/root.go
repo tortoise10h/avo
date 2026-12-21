@@ -26,6 +26,8 @@ type tuiRunner func(commands []store.Command) (ui.Result, error)
 type lastTUIRunner func(entries []history.Entry, confirm bool) (ui.LastResult, error)
 type lastConfirmRunner func(entry history.Entry) (ui.LastResult, error)
 type saveTUIRunner func() (ui.SaveResult, error)
+type newTUIRunner func() (ui.EditorResult, error)
+type editTUIRunner func(cmd store.Command) (ui.EditorResult, error)
 type lastShellCmdReader func(opts history.Options) (history.ShellCommand, error)
 type cmdRunner func(ctx context.Context, command string, opts runner.Options) error
 
@@ -34,6 +36,8 @@ type execDeps struct {
 	runLastTUI       lastTUIRunner
 	runLastConfirm   lastConfirmRunner
 	runSaveTUI       saveTUIRunner
+	runNewTUI        newTUIRunner
+	runEditTUI       editTUIRunner
 	readLastShellCmd lastShellCmdReader
 	runCmd           cmdRunner
 }
@@ -44,13 +48,22 @@ func defaultDeps() execDeps {
 		runLastTUI:       defaultLastTUIRunner,
 		runLastConfirm:   defaultLastConfirmRunner,
 		runSaveTUI:       defaultSaveTUIRunner,
+		runNewTUI:        defaultNewTUIRunner,
+		runEditTUI:       defaultEditTUIRunner,
 		readLastShellCmd: defaultLastShellCmdReader,
 		runCmd:           defaultCmdRunner,
 	}
 }
 
 func defaultTUIRunner(commands []store.Command) (ui.Result, error) {
-	return ui.Run(commands)
+	return ui.RunWithSave(commands, func(updated store.Command) error {
+		s, err := store.NewDefault()
+		if err != nil {
+			return err
+		}
+		_, err = s.Upsert(updated)
+		return err
+	})
 }
 
 func defaultLastTUIRunner(entries []history.Entry, confirm bool) (ui.LastResult, error) {
@@ -63,6 +76,14 @@ func defaultLastConfirmRunner(entry history.Entry) (ui.LastResult, error) {
 
 func defaultSaveTUIRunner() (ui.SaveResult, error) {
 	return ui.RunSave()
+}
+
+func defaultNewTUIRunner() (ui.EditorResult, error) {
+	return ui.RunNew()
+}
+
+func defaultEditTUIRunner(cmd store.Command) (ui.EditorResult, error) {
+	return ui.RunEdit(cmd)
 }
 
 func defaultLastShellCmdReader(opts history.Options) (history.ShellCommand, error) {
@@ -128,6 +149,8 @@ func newRootCmd(d execDeps) *cobra.Command {
 
 	root.AddCommand(newLastCmd(d))
 	root.AddCommand(newSaveCmd(d))
+	root.AddCommand(newNewCmd(d))
+	root.AddCommand(newEditCmd(d))
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

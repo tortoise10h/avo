@@ -17,6 +17,16 @@ const (
 	searchPlaceholder    = "search commands..."
 )
 
+type searchAction int
+
+const (
+	searchActionNone searchAction = iota
+	searchActionSelect
+	searchActionPipe
+	searchActionEdit
+	searchActionQuit
+)
+
 type searchModel struct {
 	commands []store.Command
 	matches  []SearchMatch
@@ -33,6 +43,30 @@ func newSearchModel(commands []store.Command) searchModel {
 	}
 	m.refilter()
 	return m
+}
+
+// updateCommand replaces the command matching updated.ID in place, refreshes
+// fuzzy matches, and keeps focus on the updated command when it still matches.
+func (m *searchModel) updateCommand(updated store.Command) {
+	replaced := false
+	for i := range m.commands {
+		if m.commands[i].ID == updated.ID {
+			m.commands[i] = updated
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		m.commands = append(m.commands, updated)
+	}
+	m.matches = FilterCommands(m.commands, m.input.Value())
+	if idx := slices.IndexFunc(m.matches, func(match SearchMatch) bool {
+		return match.Command.ID == updated.ID
+	}); idx >= 0 {
+		m.cursor = idx
+	} else if m.cursor >= len(m.matches) {
+		m.cursor = max(len(m.matches)-1, 0)
+	}
 }
 
 // sortCommandsByLastRun stably orders commands so those with a non-zero
@@ -83,40 +117,50 @@ func isAltPipeKey(kp tea.KeyPressMsg) bool {
 	return s == "alt+|" || s == `alt+shift+\`
 }
 
-func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Command, withPipe bool, quit bool) {
+func isAltEditKey(kp tea.KeyPressMsg) bool {
+	return kp.String() == "alt+e"
+}
+
+func (m *searchModel) Update(msg tea.Msg, termHeight int) (*store.Command, searchAction) {
 	if kp, ok := msg.(tea.KeyPressMsg); ok {
 		if isAltPipeKey(kp) {
 			if cmd, ok := m.Selected(); ok {
-				return &cmd, true, false
+				return &cmd, searchActionPipe
 			}
-			return nil, false, false
+			return nil, searchActionNone
+		}
+		if isAltEditKey(kp) {
+			if cmd, ok := m.Selected(); ok {
+				return &cmd, searchActionEdit
+			}
+			return nil, searchActionNone
 		}
 
 		switch kp.String() {
 		case "ctrl+c", "esc":
-			return nil, false, true
+			return nil, searchActionQuit
 
 		case "enter":
 			if cmd, ok := m.Selected(); ok {
-				return &cmd, false, false
+				return &cmd, searchActionSelect
 			}
-			return nil, false, false
+			return nil, searchActionNone
 
 		case "up", "ctrl+p":
 			m.moveCursor(-1, termHeight)
-			return nil, false, false
+			return nil, searchActionNone
 
 		case "down", "ctrl+n":
 			m.moveCursor(1, termHeight)
-			return nil, false, false
+			return nil, searchActionNone
 
 		case "pgup":
 			m.pageCursor(-m.visibleRows(termHeight), termHeight)
-			return nil, false, false
+			return nil, searchActionNone
 
 		case "pgdown":
 			m.pageCursor(m.visibleRows(termHeight), termHeight)
-			return nil, false, false
+			return nil, searchActionNone
 		}
 	}
 
@@ -124,7 +168,7 @@ func (m *searchModel) Update(msg tea.Msg, termHeight int) (selected *store.Comma
 		m.refilter()
 	}
 
-	return nil, false, false
+	return nil, searchActionNone
 }
 
 func (m *searchModel) refilter() {
@@ -280,6 +324,7 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 	help := renderHelp(s, [][2]string{
 		{"↑↓", "move"},
 		{"↵", "select"},
+		{"alt+e", "edit"},
 		{"alt+|", "pipe"},
 		{"esc", "quit"},
 	}, inner)

@@ -12,6 +12,12 @@ import (
 // highlightTemplate tokenizes cmd.Template in a single pass via template.Parse
 // and applies Avocado palette styles once (never regex-matching over ANSI output).
 func highlightTemplate(cmd store.Command, s Styles) string {
+	return highlightTemplateFocused(cmd, "", s)
+}
+
+// highlightTemplateFocused tokenizes cmd.Template in a single pass via
+// template.Parse and emphasizes placeholders matching focusedKey with TokActive.
+func highlightTemplateFocused(cmd store.Command, focusedKey string, s Styles) string {
 	paramsByKey := make(map[string]store.Param, len(cmd.Params))
 	for _, p := range cmd.Params {
 		paramsByKey[p.Key] = p
@@ -30,20 +36,25 @@ func highlightTemplate(cmd store.Command, s Styles) string {
 
 		// Placeholder token.
 		seenBinary = true
+		focused := focusedKey != "" && tok.Key == focusedKey
 		p, ok := paramsByKey[tok.Key]
 		if !ok {
-			b.WriteString(s.Cream.Render(tok.Raw))
+			writeHighlightedValue(&b, tok.Raw, focused, s.Cream, s)
 			atWordStart = false
 			continue
 		}
 
 		switch {
 		case p.Type == store.ParamTypeBoolean:
-			b.WriteString(s.Green.Render("[" + p.Flag + "]"))
+			flagText := p.Flag
+			if flagText == "" {
+				flagText = "{" + p.Key + "}"
+			}
+			writeHighlightedValue(&b, "["+flagText+"]", focused, s.Green, s)
 		case p.Optional:
-			b.WriteString(s.Green.Render("[" + formatPlaceholderPreview(p) + "]"))
+			writeHighlightedValue(&b, "["+formatPlaceholderPreview(p)+"]", focused, s.Green, s)
 		default:
-			writeRequiredPlaceholder(&b, p, s, &seenBinary, &atWordStart)
+			writeRequiredPlaceholder(&b, p, focused, s, &seenBinary, &atWordStart)
 		}
 		atWordStart = false
 	}
@@ -222,8 +233,16 @@ func writeHighlightedLiteral(b *strings.Builder, text string, s Styles, wordStyl
 }
 
 // writeRequiredPlaceholder renders a required value parameter's template preview,
-// preserving any Flag or Format prefix/suffix with single-pass styling.
-func writeRequiredPlaceholder(b *strings.Builder, p store.Param, s Styles, seenBinary, atWordStart *bool) {
+// preserving any Flag or Format prefix/suffix with single-pass styling. When
+// focused in the template editor, the full owned span (flag/format + placeholder)
+// is highlighted together so its binding to the parameter is visually clear.
+func writeRequiredPlaceholder(b *strings.Builder, p store.Param, focused bool, s Styles, seenBinary, atWordStart *bool) {
+	if focused {
+		b.WriteString(s.TokActive.Render(formatPlaceholderPreview(p)))
+		*atWordStart = false
+		return
+	}
+
 	placeholder := "{" + p.Key + "}"
 
 	if p.Format != "" {

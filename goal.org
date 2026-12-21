@@ -90,7 +90,7 @@ Eliminate the "Curation Tax" and provide quick re-runs for recently executed com
 ** Milestone 4: Interactive Command Management & Authoring UX
 Make editing, parameterizing, and maintaining a command library effortless (for both humans and AI agents).
 
-- [ ] Implement interactive TUI command creator & editor (=avo new=, =avo edit=).
+- [X] Implement interactive TUI command creator & editor (=avo new=, =avo edit=).
 - [ ] Build token-based quick parameterization UI: open a raw saved command, highlight/select tokens, and convert them into typed placeholders in a few keystrokes.
 - [ ] Add shorthand option input for =select= / =combobox= fields (e.g., typing =value_a,value_b,value_c= auto-parses into options).
 - [ ] Add command management actions: delete, duplicate, filter by tag (via subcommands and inline TUI shortcuts).
