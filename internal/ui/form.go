@@ -1150,77 +1150,7 @@ func renderSelectControl(f formField, s Styles, maxWidth int) string {
 	if f.param.Optional && !f.enabled {
 		return s.Dim.Strikethrough(true).Render(truncatePlain(f.selected, maxWidth))
 	}
-
-	opts := f.param.Options
-	if len(opts) == 0 {
-		return ""
-	}
-	rem := maxWidth
-
-	activeIdx := 0
-	for i, opt := range opts {
-		if opt == f.selected {
-			activeIdx = i
-			break
-		}
-	}
-
-	// Render pills in an active-centered sliding window (max 3 visible options)
-	// bounded by rem, with quiet ‹ / › indicators whenever options are clipped.
-	n := len(opts)
-	arrowReserve := 0
-	if activeIdx > 0 {
-		arrowReserve += 2 // "‹ "
-	}
-	if activeIdx < n-1 {
-		arrowReserve += 2 // " ›"
-	}
-
-	rendered := make([]string, n)
-	widths := make([]int, n)
-	for i, opt := range opts {
-		pill := opt
-		maxPillText := max(rem-2, 1)
-		if i == activeIdx {
-			maxPillText = max(rem-arrowReserve-2, 1)
-		}
-		if lipgloss.Width(pill) > maxPillText {
-			pill = truncatePlain(pill, maxPillText)
-		}
-		if i == activeIdx {
-			rendered[i] = s.OptActive.Render(pill)
-		} else {
-			rendered[i] = s.OptInactive.Render(pill)
-		}
-		widths[i] = lipgloss.Width(rendered[i])
-	}
-
-	start := activeIdx
-	end := activeIdx
-	for end-start+1 < maxSelectVisible {
-		expanded := false
-		if start > 0 && end-start+1 < maxSelectVisible && selectWindowWidth(widths, n, start-1, end) <= rem {
-			start--
-			expanded = true
-		}
-		if end+1 < n && end-start+1 < maxSelectVisible && selectWindowWidth(widths, n, start, end+1) <= rem {
-			end++
-			expanded = true
-		}
-		if !expanded {
-			break
-		}
-	}
-
-	var b strings.Builder
-	if start > 0 {
-		b.WriteString(s.Dim.Render("‹ "))
-	}
-	b.WriteString(strings.Join(rendered[start:end+1], " "))
-	if end < n-1 {
-		b.WriteString(s.Dim.Render(" ›"))
-	}
-	return b.String()
+	return renderOptionPills(f.param.Options, f.selected, s, maxWidth, maxSelectVisible)
 }
 
 func selectWindowWidth(widths []int, n, start, end int) int {

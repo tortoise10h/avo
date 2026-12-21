@@ -20,6 +20,8 @@ const (
 	ScreenForm
 	// ScreenConfirm is the pre-execution confirmation preview screen.
 	ScreenConfirm
+	// ScreenEdit is the inline command editor triggered via alt+e on ScreenSearch.
+	ScreenEdit
 )
 
 // Result holds the final outcome of an inline avo TUI session.
@@ -40,6 +42,8 @@ type Model struct {
 	search    searchModel
 	form      formModel
 	confirm   confirmModel
+	editor    EditorModel
+	onSave    func(store.Command) error
 	fileRoot  string
 	loadFiles fileLoader
 	result    Result
@@ -49,11 +53,18 @@ type Model struct {
 // NewModel constructs an inline avo Model initialized on the fuzzy search screen
 // with the default Avocado palette styles.
 func NewModel(commands []store.Command) Model {
+	return NewModelWithSave(commands, nil)
+}
+
+// NewModelWithSave constructs an inline avo Model with a persistence callback
+// invoked whenever the user saves an edited command via alt+e.
+func NewModelWithSave(commands []store.Command, onSave func(store.Command) error) Model {
 	return Model{
 		styles:    NewStyles(initialDarkBackground()),
 		width:     defaultOuterWidth,
 		screen:    ScreenSearch,
 		search:    newSearchModel(commands),
+		onSave:    onSave,
 		fileRoot:  ".",
 		loadFiles: defaultFileLoader,
 	}
@@ -62,7 +73,13 @@ func NewModel(commands []store.Command) Model {
 // Run executes the inline Bubble Tea program for commands and returns the final
 // selection or cancellation outcome after Bubble Tea exits cleanly.
 func Run(commands []store.Command, opts ...tea.ProgramOption) (Result, error) {
-	p := tea.NewProgram(NewModel(commands), opts...)
+	return RunWithSave(commands, nil, opts...)
+}
+
+// RunWithSave executes the inline Bubble Tea program for commands, invoking
+// onSave whenever a command is edited and saved inline via alt+e.
+func RunWithSave(commands []store.Command, onSave func(store.Command) error, opts ...tea.ProgramOption) (Result, error) {
+	p := tea.NewProgram(NewModelWithSave(commands, onSave), opts...)
 	finalModel, err := p.Run()
 	if err != nil {
 		return Result{}, fmt.Errorf("run inline TUI: %w", err)
@@ -102,6 +119,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		isDark := msg.IsDark()
 		setDetectedDarkBackground(isDark)
 		m.styles = NewStyles(isDark)
+		if m.screen == ScreenEdit {
+			m.editor.styles = m.styles
+		}
 		return m, nil
 
 	case tea.WindowSizeMsg:
@@ -112,46 +132,62 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.height = msg.Height
 		}
 		m.search.clampOffset(m.height)
-		if m.screen == ScreenForm {
+		switch m.screen {
+		case ScreenForm:
 			m.form.clampOffset(m.height)
+		case ScreenEdit:
+			m.editor.width = m.width
+			m.editor.height = m.height
+			m.editor.clampFormOffset()
 		}
 		return m, nil
 	}
 
 	switch m.screen {
 	case ScreenSearch:
-		selected, withPipe, quit := m.search.Update(msg, m.height)
-		if quit {
+		selected, action := m.search.Update(msg, m.height)
+		switch action {
+		case searchActionQuit:
 			m.quitting = true
 			m.result = Result{Cancelled: true}
 			return m, tea.Quit
-		}
-		if selected != nil {
-			if len(selected.Params) == 0 {
-				in := template.NewInput(*selected)
-				if selected.Confirm || withPipe {
-					m.confirm = newConfirmModel(*selected, in, ScreenSearch)
-					if withPipe {
-						m.confirm.beginPipeEdit()
-						m.confirm.runOnApply = !selected.Confirm
-					}
-					m.screen = ScreenConfirm
-					return m, nil
-				}
-				rendered := template.Render(*selected, in)
-				m.quitting = true
-				m.result = Result{
-					Selected:        selected,
-					Input:           in,
-					RenderedCommand: rendered.Command,
-				}
-				return m, tea.Quit
+
+		case searchActionEdit:
+			if selected != nil {
+				m.editor = newEmbeddedEditModel(*selected, m.styles, m.width, m.height)
+				m.screen = ScreenEdit
 			}
-			m.form = newFormModel(*selected, m.fileRoot, m.loadFiles)
-			m.form.pipeEnabled = withPipe
-			m.form.clampOffset(m.height)
-			m.screen = ScreenForm
 			return m, nil
+
+		case searchActionSelect, searchActionPipe:
+			withPipe := action == searchActionPipe
+			if selected != nil {
+				if len(selected.Params) == 0 {
+					in := template.NewInput(*selected)
+					if selected.Confirm || withPipe {
+						m.confirm = newConfirmModel(*selected, in, ScreenSearch)
+						if withPipe {
+							m.confirm.beginPipeEdit()
+							m.confirm.runOnApply = !selected.Confirm
+						}
+						m.screen = ScreenConfirm
+						return m, nil
+					}
+					rendered := template.Render(*selected, in)
+					m.quitting = true
+					m.result = Result{
+						Selected:        selected,
+						Input:           in,
+						RenderedCommand: rendered.Command,
+					}
+					return m, tea.Quit
+				}
+				m.form = newFormModel(*selected, m.fileRoot, m.loadFiles)
+				m.form.pipeEnabled = withPipe
+				m.form.clampOffset(m.height)
+				m.screen = ScreenForm
+				return m, nil
+			}
 		}
 
 	case ScreenForm:
@@ -214,6 +250,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Quit
 		}
+
+	case ScreenEdit:
+		action, updated := m.editor.updateEmbedded(msg)
+		switch action {
+		case editorActionQuit:
+			m.quitting = true
+			m.result = Result{Cancelled: true}
+			return m, tea.Quit
+
+		case editorActionBack:
+			m.screen = ScreenSearch
+			m.search.clampOffset(m.height)
+			return m, nil
+
+		case editorActionSave:
+			if m.onSave != nil {
+				if err := m.onSave(updated); err != nil {
+					m.editor.formErr = err.Error()
+					return m, nil
+				}
+			}
+			m.search.updateCommand(updated)
+			m.search.clampOffset(m.height)
+			m.screen = ScreenSearch
+			return m, nil
+		}
 	}
 
 	return m, nil
@@ -236,6 +298,8 @@ func (m Model) View() tea.View {
 		body = m.form.View(m.styles, inner, m.height)
 	case ScreenConfirm:
 		body = m.confirm.View(m.styles, inner)
+	case ScreenEdit:
+		body = m.editor.viewForm(inner)
 	}
 
 	box := m.styles.Frame.Width(outer).Render(body)
