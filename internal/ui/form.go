@@ -44,7 +44,7 @@ type formModel struct {
 	offset     int
 	missingKey string
 
-	// Optional trailing pipe/append field enabled via alt+| on ScreenSearch.
+	// Optional trailing pipe/append field enabled via ctrl+y on ScreenSearch.
 	pipeEnabled bool
 	pipeInput   lineInput
 

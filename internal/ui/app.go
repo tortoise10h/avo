@@ -20,7 +20,7 @@ const (
 	ScreenForm
 	// ScreenConfirm is the pre-execution confirmation preview screen.
 	ScreenConfirm
-	// ScreenEdit is the inline command editor triggered via alt+e on ScreenSearch.
+	// ScreenEdit is the inline command editor triggered via ctrl+o on ScreenSearch.
 	ScreenEdit
 )
 
@@ -57,7 +57,7 @@ func NewModel(commands []store.Command) Model {
 }
 
 // NewModelWithSave constructs an inline avo Model with a persistence callback
-// invoked whenever the user saves an edited command via alt+e.
+// invoked whenever the user saves an edited command via ctrl+o.
 func NewModelWithSave(commands []store.Command, onSave func(store.Command) error) Model {
 	return Model{
 		styles:    NewStyles(initialDarkBackground()),
@@ -77,7 +77,7 @@ func Run(commands []store.Command, opts ...tea.ProgramOption) (Result, error) {
 }
 
 // RunWithSave executes the inline Bubble Tea program for commands, invoking
-// onSave whenever a command is edited and saved inline via alt+e.
+// onSave whenever a command is edited and saved inline via ctrl+o.
 func RunWithSave(commands []store.Command, onSave func(store.Command) error, opts ...tea.ProgramOption) (Result, error) {
 	p := tea.NewProgram(NewModelWithSave(commands, onSave), opts...)
 	finalModel, err := p.Run()

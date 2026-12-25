@@ -365,7 +365,7 @@ func TestEditorInlineValidationAndAccordionNavigation(t *testing.T) {
 	}
 }
 
-func TestSearchAltEInlineEditFlowAndPersistence(t *testing.T) {
+func TestSearchCtrlOInlineEditFlowAndPersistence(t *testing.T) {
 	ranAt := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	cmds := []store.Command{
 		{
@@ -390,16 +390,16 @@ func TestSearchAltEInlineEditFlowAndPersistence(t *testing.T) {
 	})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
 
-	// Search screen footer advertises alt+e edit.
-	if plain := stripANSI(tm.View().Content); !strings.Contains(plain, "alt+e edit") {
-		t.Fatalf("search footer missing 'alt+e edit':\n%s", plain)
+	// Search screen footer advertises ctrl+o edit.
+	if plain := stripANSI(tm.View().Content); !strings.Contains(plain, "ctrl+o edit") {
+		t.Fatalf("search footer missing 'ctrl+o edit':\n%s", plain)
 	}
 
-	// Highlight Postgres Dump and press alt+e -> enters ScreenEdit.
+	// Highlight Postgres Dump and press ctrl+o -> enters ScreenEdit.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModAlt})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	if tm.(Model).Screen() != ScreenEdit {
-		t.Fatalf("after alt+e screen = %v, want ScreenEdit", tm.(Model).Screen())
+		t.Fatalf("after ctrl+o screen = %v, want ScreenEdit", tm.(Model).Screen())
 	}
 	if plain := stripANSI(tm.View().Content); !strings.Contains(plain, "avo / edit Postgres Dump") || !strings.Contains(plain, "esc back") {
 		t.Fatalf("embedded edit view missing header or esc back:\n%s", plain)
@@ -415,9 +415,9 @@ func TestSearchAltEInlineEditFlowAndPersistence(t *testing.T) {
 		t.Fatalf("Esc should not invoke onSave, got %d saves", len(savedCmds))
 	}
 
-	// Move back to MySQL Docker, press alt+e, rename it, and save via ctrl+s.
+	// Move back to MySQL Docker, press ctrl+o, rename it, and save via ctrl+s.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp})
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModAlt})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	// Empty name in edit mode must be rejected.
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -463,10 +463,10 @@ func TestEditorAlignmentAndNoLeakedANSIAcrossWidths(t *testing.T) {
 	}
 
 	for _, tc := range widths {
-		t.Run("search-alt-e-edit/"+tc.name, func(t *testing.T) {
+		t.Run("search-ctrl-o-edit/"+tc.name, func(t *testing.T) {
 			var tm tea.Model = NewModel(cmds)
 			tm, _ = tm.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
-			tm, _ = tm.Update(tea.KeyPressMsg{Code: 'e', Mod: tea.ModAlt})
+			tm, _ = tm.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
 			assertInlineFrameAlignment(t, tm.View(), tc.wantOuter)
 		})
 

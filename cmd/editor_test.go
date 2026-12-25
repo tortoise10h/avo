@@ -187,15 +187,15 @@ func TestExecuteEditCommand(t *testing.T) {
 			t.Fatalf("unique fuzzy query: code=%d gotTarget=%q stderr=%q", code, gotTarget, errOut.String())
 		}
 
-		// Ambiguous query ("docker" matches both) -> clean error listing matches & alt+e hint.
+		// Ambiguous query ("docker" matches both) -> clean error listing matches & ctrl+o hint.
 		out.Reset()
 		errOut.Reset()
 		code = executeWithAllDeps([]string{"edit", "docker"}, &out, &errOut, d)
 		if code != 1 {
 			t.Fatalf("ambiguous query exit code = %d, want 1", code)
 		}
-		if !strings.Contains(errOut.String(), "multiple commands match") || !strings.Contains(errOut.String(), "alt+e") {
-			t.Fatalf("stderr = %q, want ambiguous match message with alt+e hint", errOut.String())
+		if !strings.Contains(errOut.String(), "multiple commands match") || !strings.Contains(errOut.String(), "ctrl+o") {
+			t.Fatalf("stderr = %q, want ambiguous match message with ctrl+o hint", errOut.String())
 		}
 	})
 
