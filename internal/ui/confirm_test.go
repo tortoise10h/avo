@@ -443,8 +443,8 @@ func TestConfirmPipePreservedAcrossFormEditAndClearedOnSearch(t *testing.T) {
 	}
 
 	// Go back to form -> back to search -> re-open command -> suffix cleared.
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEsc}) // ScreenForm
-	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEsc}) // ScreenSearch
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEsc})   // ScreenForm
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEsc})   // ScreenSearch
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // ScreenForm
 	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // ScreenConfirm
 	plain := stripANSI(tm.View().Content)
@@ -453,9 +453,8 @@ func TestConfirmPipePreservedAcrossFormEditAndClearedOnSearch(t *testing.T) {
 	}
 }
 
-func TestSearchAltPipeNoPlaceholder(t *testing.T) {
-	altPipe := tea.KeyPressMsg{Code: '|', Mod: tea.ModAlt}
-	altShiftBackslash := tea.KeyPressMsg{Code: '\\', ShiftedCode: '|', Mod: tea.ModAlt | tea.ModShift}
+func TestSearchCtrlPipeNoPlaceholder(t *testing.T) {
+	ctrlPipe := tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}
 
 	t.Run("confirm=false runs directly on enter and esc returns to search", func(t *testing.T) {
 		cmd := store.Command{
@@ -467,14 +466,14 @@ func TestSearchAltPipeNoPlaceholder(t *testing.T) {
 		var tm tea.Model = NewModel([]store.Command{cmd})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 
-		if plain := stripANSI(tm.View().Content); !strings.Contains(plain, "alt+| pipe") {
-			t.Fatalf("expected search footer to advertise 'alt+| pipe':\n%s", plain)
+		if plain := stripANSI(tm.View().Content); !strings.Contains(plain, "ctrl+y pipe") {
+			t.Fatalf("expected search footer to advertise 'ctrl+y pipe':\n%s", plain)
 		}
 
-		// alt+| opens pipe editor directly.
-		tm, teaCmd := tm.Update(altPipe)
+		// ctrl+y opens pipe editor directly.
+		tm, teaCmd := tm.Update(ctrlPipe)
 		if teaCmd != nil || tm.(Model).Screen() != ScreenConfirm {
-			t.Fatalf("alt+| on no-placeholder cmd should open ScreenConfirm, got screen=%v cmd=%v", tm.(Model).Screen(), teaCmd)
+			t.Fatalf("ctrl+y on no-placeholder cmd should open ScreenConfirm, got screen=%v cmd=%v", tm.(Model).Screen(), teaCmd)
 		}
 		plain := stripANSI(tm.View().Content)
 		for _, want := range []string{"+ pipe  ▏", "↵ run", "esc back"} {
@@ -489,8 +488,8 @@ func TestSearchAltPipeNoPlaceholder(t *testing.T) {
 			t.Fatalf("Esc on direct pipe should return to ScreenSearch, got screen=%v cmd=%v", tm.(Model).Screen(), teaCmd)
 		}
 
-		// Re-open with alt+shift+\ (Kitty US keyboard chord), type suffix, Enter executes immediately.
-		tm, _ = tm.Update(altShiftBackslash)
+		// Re-open with ctrl+y, type suffix, Enter executes immediately.
+		tm, _ = tm.Update(ctrlPipe)
 		for _, r := range "| wc -l" {
 			tm, _ = tm.Update(keyText(string(r)))
 		}
@@ -513,7 +512,7 @@ func TestSearchAltPipeNoPlaceholder(t *testing.T) {
 		}
 		var tm tea.Model = NewModel([]store.Command{cmd})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-		tm, _ = tm.Update(altPipe)
+		tm, _ = tm.Update(ctrlPipe)
 		for _, r := range "| head -n 3" {
 			tm, _ = tm.Update(keyText(string(r)))
 		}
@@ -531,8 +530,8 @@ func TestSearchAltPipeNoPlaceholder(t *testing.T) {
 	})
 }
 
-func TestSearchAltPipeWithPlaceholders(t *testing.T) {
-	altPipe := tea.KeyPressMsg{Code: '|', Mod: tea.ModAlt}
+func TestSearchCtrlPipeWithPlaceholders(t *testing.T) {
+	ctrlPipe := tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}
 
 	makeCmd := func(confirm bool) store.Command {
 		return store.Command{
@@ -550,9 +549,9 @@ func TestSearchAltPipeWithPlaceholders(t *testing.T) {
 	t.Run("confirm=false appends pipe row to form and runs on enter", func(t *testing.T) {
 		var tm tea.Model = NewModel([]store.Command{makeCmd(false)})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
-		tm, teaCmd := tm.Update(altPipe)
+		tm, teaCmd := tm.Update(ctrlPipe)
 		if teaCmd != nil || tm.(Model).Screen() != ScreenForm {
-			t.Fatalf("alt+| on parameterized cmd should open ScreenForm, got screen=%v cmd=%v", tm.(Model).Screen(), teaCmd)
+			t.Fatalf("ctrl+y on parameterized cmd should open ScreenForm, got screen=%v cmd=%v", tm.(Model).Screen(), teaCmd)
 		}
 		plain := stripANSI(tm.View().Content)
 		if !strings.Contains(plain, "pipe") || !strings.Contains(plain, "e.g. | jq ., --dry-run") {
@@ -597,7 +596,7 @@ func TestSearchAltPipeWithPlaceholders(t *testing.T) {
 	t.Run("confirm=true passes pipe from form to confirm and syncs edits back on esc", func(t *testing.T) {
 		var tm tea.Model = NewModel([]store.Command{makeCmd(true)})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
-		tm, _ = tm.Update(altPipe)
+		tm, _ = tm.Update(ctrlPipe)
 		tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyUp}) // wraps directly to pipe row
 		for _, r := range "| jq ." {
 			tm, _ = tm.Update(keyText(string(r)))

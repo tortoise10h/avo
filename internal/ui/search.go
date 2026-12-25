@@ -112,24 +112,23 @@ func (m searchModel) Selected() (store.Command, bool) {
 	return m.matches[m.cursor].Command, true
 }
 
-func isAltPipeKey(kp tea.KeyPressMsg) bool {
-	s := kp.String()
-	return s == "alt+|" || s == `alt+shift+\`
+func isCtrlPipeKey(kp tea.KeyPressMsg) bool {
+	return kp.String() == "ctrl+y"
 }
 
-func isAltEditKey(kp tea.KeyPressMsg) bool {
-	return kp.String() == "alt+e"
+func isCtrlEditKey(kp tea.KeyPressMsg) bool {
+	return kp.String() == "ctrl+o"
 }
 
 func (m *searchModel) Update(msg tea.Msg, termHeight int) (*store.Command, searchAction) {
 	if kp, ok := msg.(tea.KeyPressMsg); ok {
-		if isAltPipeKey(kp) {
+		if isCtrlPipeKey(kp) {
 			if cmd, ok := m.Selected(); ok {
 				return &cmd, searchActionPipe
 			}
 			return nil, searchActionNone
 		}
-		if isAltEditKey(kp) {
+		if isCtrlEditKey(kp) {
 			if cmd, ok := m.Selected(); ok {
 				return &cmd, searchActionEdit
 			}
@@ -324,8 +323,8 @@ func (m searchModel) View(s Styles, inner int, termHeight int) string {
 	help := renderHelp(s, [][2]string{
 		{"↑↓", "move"},
 		{"↵", "select"},
-		{"alt+e", "edit"},
-		{"alt+|", "pipe"},
+		{"ctrl+o", "edit"},
+		{"ctrl+y", "pipe"},
 		{"esc", "quit"},
 	}, inner)
 

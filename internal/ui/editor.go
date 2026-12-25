@@ -330,7 +330,7 @@ func NewEditModel(cmd store.Command) EditorModel {
 }
 
 // newEmbeddedEditModel constructs an EditorModel embedded inside the root `avo` TUI
-// when editing a highlighted command via alt+e.
+// when editing a highlighted command via ctrl+o.
 func newEmbeddedEditModel(cmd store.Command, styles Styles, width, height int) EditorModel {
 	m := EditorModel{
 		styles:     styles,

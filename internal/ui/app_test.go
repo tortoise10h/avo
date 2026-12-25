@@ -328,6 +328,36 @@ func TestSearchInteractiveFlowSelectAndCancel(t *testing.T) {
 	})
 }
 
+func TestSearchCtrlKeyMatching(t *testing.T) {
+	cmds := sampleTestCommands()
+	ctrlO := tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}
+	ctrlY := tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}
+	altE := tea.KeyPressMsg{Code: 'e', Mod: tea.ModAlt}
+	altPipe := tea.KeyPressMsg{Code: '|', Mod: tea.ModAlt}
+
+	if !isCtrlEditKey(ctrlO) || isCtrlEditKey(altE) {
+		t.Fatalf("isCtrlEditKey: want ctrl+o only")
+	}
+	if !isCtrlPipeKey(ctrlY) || isCtrlPipeKey(altPipe) {
+		t.Fatalf("isCtrlPipeKey: want ctrl+y only")
+	}
+
+	var tm tea.Model = NewModel(cmds)
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	tm, _ = tm.Update(altE)
+	if tm.(Model).Screen() != ScreenSearch {
+		t.Fatalf("alt+e should not open ScreenEdit, got screen=%v", tm.(Model).Screen())
+	}
+	tm, _ = tm.Update(altPipe)
+	if tm.(Model).Screen() != ScreenSearch {
+		t.Fatalf("alt+| should not open pipe flow, got screen=%v", tm.(Model).Screen())
+	}
+	tm, _ = tm.Update(ctrlO)
+	if tm.(Model).Screen() != ScreenEdit {
+		t.Fatalf("ctrl+o should open ScreenEdit, got screen=%v", tm.(Model).Screen())
+	}
+}
+
 func TestSearchNavigationScrollingAndEditingKeys(t *testing.T) {
 	// Create 12 commands to test viewport scrolling (defaultMaxSearchRows=8).
 	cmds := make([]store.Command, 12)

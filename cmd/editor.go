@@ -33,7 +33,7 @@ func newNewCmd(d execDeps) *cobra.Command {
 func newEditCmd(d execDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "edit <command>",
-		Short: "Edit an existing command by id or query (or press alt+e in 'avo')",
+		Short: "Edit an existing command by id or query (or press ctrl+o in 'avo')",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			query := strings.TrimSpace(args[0])
@@ -91,7 +91,7 @@ func resolveEditTarget(cmds []store.Command, query string) (store.Command, error
 		if len(matches) > 5 {
 			suffix += ", ..."
 		}
-		return store.Command{}, fmt.Errorf("multiple commands match %q (%s) — specify an exact id or press alt+e in 'avo'", query, suffix)
+		return store.Command{}, fmt.Errorf("multiple commands match %q (%s) — specify an exact id or press ctrl+o in 'avo'", query, suffix)
 	}
 }
 
